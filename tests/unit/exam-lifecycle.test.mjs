@@ -54,14 +54,15 @@ test("one participant can have only one session per exam", () => {
   const server = read("src/lib/server/sesi/functions.ts");
   assert.match(schema, /@@unique\(\[ujianId, pesertaId\]\)/);
   assert.match(migration, /CREATE UNIQUE INDEX/);
-  assert.match(server, /ujianId_pesertaId/);
+  assert.match(server, /prisma\.sesiUjian\.findFirst\(\{\s*where: \{ ujianId: ujian\.id, pesertaId: caller\.id \}/);
+  assert.match(server, /prisma\.sesiUjian\.findFirst\(\{\s*where: \{ ujianId: data\.ujianId, pesertaId: retryCaller\.id \}/);
 });
 
 test("TokenClaim is the canonical token access check", () => {
   const session = read("src/lib/server/sesi/functions.ts");
   const participant = read("src/routes/_authenticated/peserta.ujian.$id.index.tsx");
   const migration = read("prisma/migrations/20260823104500_unique_exam_participant_session/migration.sql");
-  assert.match(session, /prisma\.tokenClaim\.findUnique/);
+  assert.match(session, /prisma\.tokenClaim\.findFirst\(\{\s*where: \{ ujianId: ujian\.id, pesertaId: caller\.id \}/);
   assert.doesNotMatch(session, /where: \{ ujianId: ujian\.id, dipakaiOleh: caller\.id \}/);
   assert.doesNotMatch(participant, /tokenRow\?\.dipakaiOleh/);
   assert.match(migration, /INSERT OR IGNORE INTO "TokenClaim"/);

@@ -4,6 +4,7 @@ Jalankan dari root proyek dengan Node.js 24 setelah `npm ci` dan `npx prisma gen
 
 ```sh
 node tests/load/exam.mjs 50 100 250 500 1000
+LOAD_TOKEN=1 node tests/load/exam.mjs 500 1000
 LOAD_SECONDS=60 node tests/load/exam.mjs 1000
 QUESTION_COPIES=4 node tests/load/exam.mjs 50 100 250 500 1000
 QUESTION_COPIES=4 LOAD_SECONDS=30 node tests/load/exam.mjs 1000

@@ -103,6 +103,18 @@ async function stage(count, prisma) {
     const token = await session.createSession(user.id, "Desktop", user.id);
     participants.set(user.id, { id: user.id, token });
   }
+  if (process.env.LOAD_TOKEN === "1") {
+    await prisma.ujian.update({ where: { id: ujianId }, data: { tokenAktif: true } });
+    const first = participants.values().next().value;
+    const denied = await context.run(first.token, () => api.createSesiServer({ data: { ujianId } }));
+    assert.equal(denied.ok, false);
+    assert.match(denied.error, /token/);
+    await prisma.tokenClaim.createMany({
+      data: users.map(({ id }) => ({
+        id: ids.uid("claim_"), pesertaId: id, ujianId, kode: "demo", claimedAt: BigInt(Date.now()),
+      })),
+    });
+  }
   async function wave(label, fn) {
     const start = performance.now();
     const samples = [];
