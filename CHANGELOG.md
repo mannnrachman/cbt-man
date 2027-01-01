@@ -55,6 +55,7 @@ Format ini mengikuti prinsip [Keep a Changelog](https://keepachangelog.com/id/1.
 
 ### Security
 
+- Gunakan override `effect@3.22.1` khusus `@prisma/config@6.19.3` untuk menutup celah ReDoS pada `effect` <= 3.22.0 tanpa mengganti versi Prisma.
 - Penyiapan demo wajib memakai `NODE_ENV=development`, URL SQLite lokal absolut, dan konfirmasi path database sebenarnya sebelum Prisma diinisialisasi.
 
 ### Deprecated
