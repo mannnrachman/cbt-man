@@ -90,7 +90,7 @@ export async function importBackup(raw: any): Promise<Backup> {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       raw.users = raw.users.map((u: any) => ({
         ...u,
-        unitId: u.unitId ?? u.groupId ?? u.prodiId ?? null,
+        unitId: u.unitId ?? u.groupId ?? u.prodiId ?? undefined,
       }));
     }
     if ("ujian" in raw && Array.isArray(raw.ujian)) {
@@ -119,7 +119,8 @@ export async function importBackup(raw: any): Promise<Backup> {
   });
   if (!databaseResult.ok) throw new Error(databaseResult.error);
   invalidateReposCache();
-  await hydrateRepos();
+  // Semua sesi ikut terhapus, jadi Unauthorized di sini wajar; pemanggil memuat ulang halaman.
+  await hydrateRepos().catch(() => undefined);
   return data;
 }
 
@@ -127,7 +128,8 @@ export async function resetAllData(): Promise<void> {
   const result = await resetAllDataServer();
   if (!result.ok) throw new Error(result.error);
   invalidateReposCache();
-  await hydrateRepos();
+  // Semua sesi ikut terhapus, jadi Unauthorized di sini wajar; pemanggil memuat ulang halaman.
+  await hydrateRepos().catch(() => undefined);
 }
 
 export function backupSummary(b: Backup) {
