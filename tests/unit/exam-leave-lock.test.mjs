@@ -116,3 +116,9 @@ test("reportExamViolation requires the caller and revokes sessions on lock", () 
   assert.match(server, /async function closeSedangSesiWithServerGrade/);
   assert.match(server, /gradeSesiServerSide\(mapSesi\(row\)\)/);
 });
+
+test("peserta layout survives the logout triggered by an exam lock", () => {
+  const layout = read("src/routes/_authenticated/peserta.tsx");
+  assert.match(layout, /const \{ user \} = Route\.useRouteContext\(\)/);
+  assert.doesNotMatch(layout, /useAuthStore\(\(s\) => s\.user\)!/);
+});
