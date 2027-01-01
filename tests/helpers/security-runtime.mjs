@@ -58,16 +58,18 @@ export function database() {
 export function runtime(prisma, callerId) {
   const json = load("src/lib/server/db/json.ts");
   const scope = load("src/lib/cbt/ujian-scope.ts");
+  const roles = load("src/lib/cbt/roles.ts");
+  const types = load("src/lib/cbt/types.ts");
+  const mappers = load("src/lib/server/repos/mappers.ts", {
+    "@/lib/server/db/prisma": { prisma }, "@/lib/server/db/json": json,
+  });
   const auth = load("src/lib/server/db/auth.ts", {
+    "@/lib/cbt/roles": roles, "../repos/mappers": mappers,
     "./prisma": { prisma }, "./json": json,
     "./session": { readSessionToken: callerId, validateSession: (id) => prisma.user.findUnique({ where: { id } }) },
     "@/lib/cbt/ujian-scope": scope, "./seed-shared.mjs": {},
     "@/lib/cbt/hash": {}, "./id.server": {},
   });
   const audit = load("src/lib/server/db/audit.ts", { "./prisma": { prisma } });
-  const types = load("src/lib/cbt/types.ts");
-  const mappers = load("src/lib/server/repos/mappers.ts", {
-    "@/lib/server/db/prisma": { prisma }, "@/lib/server/db/json": json,
-  });
-  return { auth, audit, types, mappers, json, scope };
+  return { auth, audit, types, mappers, json, scope, roles };
 }

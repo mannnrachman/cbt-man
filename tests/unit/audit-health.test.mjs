@@ -129,6 +129,8 @@ test("file read locks can overlap while writes stay exclusive", async () => {
     "@/lib/server/db/json": { parseJson: JSON.parse },
     "@/lib/server/db/session": { readSessionToken() { return null; }, validateSession: async () => null },
     "@/lib/server/db/auth": { pesertaCanTouchUjian: async () => false },
+    "@/lib/cbt/roles": {},
+    "@/lib/server/repos/mappers": {},
   });
   let overlapping = 0;
   let maxOverlap = 0;

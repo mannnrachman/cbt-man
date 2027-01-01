@@ -12,23 +12,12 @@ import {
   pesertaCanTouchUjian,
 } from "@/lib/server/db/auth";
 import type { NavKey, Role } from "@/lib/cbt/types";
-import type { UserRow } from "@/lib/server/repos/mappers";
+import { isOperatorRole } from "@/lib/cbt/roles";
+import { parseRoleAccess, type UserRow } from "@/lib/server/repos/mappers";
 
 const uploadsDir = ["data", "uploads"] as const;
 /** Decoded payload cap for `uploadStoredFile` only. Restore/import of existing backups is not gated. */
 const MAX_STORED_FILE_BYTES = 10 * 1024 * 1024;
-const DEFAULT_OPERATOR_ROLE_ACCESS: NavKey[] = [
-  "dashboard",
-  "peserta",
-  "modul",
-  "files",
-  "ujian",
-  "hasil",
-  "evaluasi",
-  "laporan",
-  "leaderboard",
-];
-
 type StoredFileRecord = {
   id: string;
   name: string;
@@ -194,10 +183,7 @@ async function operatorHasFilesAccess(callerRole: string) {
     where: { id: "app" },
     select: { roleAccess: true },
   });
-  const roleAccess = parseJson<Record<string, string[]>>(config?.roleAccess, {
-    admin_prodi: [...DEFAULT_OPERATOR_ROLE_ACCESS],
-    evaluator: ["dashboard", "hasil", "evaluasi", "laporan", "leaderboard"],
-  });
+  const roleAccess = parseRoleAccess(config?.roleAccess);
   const access = roleAccess[callerRole] ?? [];
   return new Set((access ?? []) as NavKey[]).has("files");
 }
@@ -206,7 +192,7 @@ async function requireFileManagerAccess() {
   const caller = await requireCaller();
   if (!caller) return { ok: false as const, error: "Forbidden" };
   if (caller.role === "super_admin") return { ok: true as const, caller };
-  if ((caller.role === "admin_prodi" || caller.role === "evaluator") && (await operatorHasFilesAccess(caller.role)))
+  if (isOperatorRole(caller.role) && (await operatorHasFilesAccess(caller.role)))
     return { ok: true as const, caller };
   return { ok: false as const, error: "Forbidden" };
 }
@@ -308,7 +294,7 @@ async function operatorCanAccessFile(
   meta: StoredFileRecord,
 ): Promise<boolean> {
   if (caller.role === "super_admin") return true;
-  if (caller.role !== "admin_prodi" && caller.role !== "evaluator") return false;
+  if (!isOperatorRole(caller.role)) return false;
   if (meta.jurusanId && meta.jurusanId !== caller.unitId) return false;
 
   const marker = `file://${fileId}`;
@@ -435,7 +421,7 @@ export const getStoredFileUrl = createServerFn({ method: "GET" })
     const meta = await readMeta(data.id);
     if (!meta) return null;
 
-    if (caller.role === "admin_prodi" || caller.role === "evaluator") {
+    if (isOperatorRole(caller.role)) {
       if (!(await operatorCanAccessFile(caller, data.id, meta))) throw new Error("Forbidden");
     } else if (caller.role === "mahasiswa") {
       if (!(await pesertaCanAccessFile(caller, data.id))) throw new Error("Forbidden");

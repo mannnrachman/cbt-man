@@ -16,6 +16,9 @@ test("admin header shows the current page and account identity", async ({ page }
 	await page.getByRole("button", { name: "Ganti tema" }).click();
 	await expect(page.locator("header")).toHaveCSS("background-color", "rgb(14, 19, 36)");
 
+	await page.goto("/admin/users/roles");
+	await expect(page.getByText("Menu yang bisa diakses Evaluator")).toBeVisible();
+
 	await page.goto("/admin/modul");
 	await expect(breadcrumb).toContainText("Bank Soal & Berkas");
 	await expect(breadcrumb).toContainText("Bank Soal");

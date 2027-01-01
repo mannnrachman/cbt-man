@@ -11,6 +11,7 @@ import {
 	pesertaCanTouchUjian,
 } from "../db/auth";
 import { SesiUjianSchema } from "@/lib/cbt/types";
+import { isExamManagerRole, isOperatorRole } from "@/lib/cbt/roles";
 import type { SesiUjian, NavKey } from "@/lib/cbt/types";
 import { requireAuditLog, writeAuditLog } from "../db/audit";
 import { deleteSessionsForUser } from "../db/session";
@@ -319,7 +320,7 @@ export const mutateSesiServer = createServerFn({ method: "POST" })
 
 			const { action, payload } = data;
 
-			if (caller.role === "admin_prodi" || caller.role === "evaluator") {
+			if (isOperatorRole(caller.role)) {
 				if (!(await operatorHasAnyNav(caller, OPERATOR_SESSION_KEYS)))
 					return { ok: false as const, error: "Forbidden" };
 				if (caller.role === "evaluator" && action !== "upsert") {
@@ -482,7 +483,7 @@ export const deleteAllExamSessionsServer = createServerFn({ method: "POST" })
 			const caller = await requireCaller();
 			if (!caller) return { ok: false as const, error: "Forbidden" };
 			if (caller.role !== "super_admin") {
-				if (caller.role !== "admin_prodi" ||
+				if (!isExamManagerRole(caller.role) ||
 					!(await operatorHasAnyNav(caller, OPERATOR_SESSION_KEYS)) ||
 					!(await operatorCanTouchUjian(caller, data.ujianId))) {
 					return { ok: false as const, error: "Forbidden" };
@@ -525,7 +526,16 @@ export const actionLiveSesiServer = createServerFn({ method: "POST" })
 				where: { id: data.sesiId },
 				select: { ujianId: true, status: true },
 			});
-			if (!sesi || (caller.role !== "super_admin" && !(await operatorCanTouchUjian(caller, sesi.ujianId)))) {
+			if (
+				!sesi ||
+				(caller.role !== "super_admin" &&
+					// Evaluator hanya menilai; menghentikan ujian berjalan adalah wewenang pengelolanya.
+					!(
+						isExamManagerRole(caller.role) &&
+						(await operatorHasAnyNav(caller, OPERATOR_SESSION_KEYS)) &&
+						(await operatorCanTouchUjian(caller, sesi.ujianId))
+					))
+			) {
 				return { ok: false as const, error: "Forbidden" };
 			}
 			await requireAuditLog({ userId: caller.id, userRole: caller.role, action: `sesi.${data.action}`, entity: "sesi", entityId: data.sesiId });

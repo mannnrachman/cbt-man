@@ -5,6 +5,7 @@
 // - peserta: tidak relevan (mereka mengikuti ujian, bukan kelola)
 
 import type { User, Ujian } from "./types";
+import { isExamManagerRole } from "./roles";
 import { topikRepo, soalRepo, modulRepo, ujianRepo, penawaranRepo } from "./repos";
 
 export function isUnrestricted(user: User | null | undefined): boolean {
@@ -17,6 +18,13 @@ export function isUnrestricted(user: User | null | undefined): boolean {
   )
     return true;
   return false;
+}
+
+/** Modul dan topik hanya boleh diubah oleh pengelola mata kuliahnya, bukan penerima satu topik. */
+export function canManageCourse(user: User | null | undefined, mataKuliahId: string | undefined): boolean {
+  if (user?.role === "super_admin") return true;
+  if (!user || !isExamManagerRole(user.role)) return false;
+  return isUnrestricted(user) || (!!mataKuliahId && (user.mataKuliahIds ?? []).includes(mataKuliahId));
 }
 
 export function allowedTopikIdSet(user: User | null | undefined): Set<string> | null {

@@ -7,12 +7,13 @@ import {
 	requireCaller, 
 	seedIfNeeded,
 	operatorHasNav,
-	operatorCanTouchModul,
-	allowedTopikIdsForCaller,
+	operatorCanManageCourse,
+	operatorCanManageModul,
 	operatorCanTouchSoal,
 	operatorCanTouchTopikId
 } from "../db/auth";
 import type { Modul, Topik, Soal } from "@/lib/cbt/types";
+import { isExamManagerRole } from "@/lib/cbt/roles";
 import { requireAuditLog } from "../db/audit";
 
 async function audit(caller: any, entity: string, action: string, payload: any) {
@@ -45,15 +46,17 @@ export const mutateModulServer = createServerFn({ method: "POST" })
 			
 			const { action, payload } = data;
 			
-			if (caller.role === "admin_prodi") {
+			if (isExamManagerRole(caller.role)) {
 				if (!(await operatorHasNav(caller, "modul")))
 					return { ok: false as const, error: "Forbidden" };
 				if (action === "bulkSet") return { ok: false as const, error: "Forbidden" };
-				if (action === "remove") {
-					const id = String((payload as { id?: string }).id ?? "");
-					if (!(await operatorCanTouchModul(caller, id))) return { ok: false as const, error: "Forbidden" };
-				} else {
-					if (allowedTopikIdsForCaller(caller) !== null) return { ok: false as const, error: "Forbidden" };
+				const id = String((payload as { id?: string }).id ?? "");
+				const exists = (await prisma.modul.count({ where: { id } })) > 0;
+				if (
+					((action === "remove" || exists) && !(await operatorCanManageModul(caller, id))) ||
+					(action === "upsert" && !operatorCanManageCourse(caller, (payload as Modul).mataKuliahId))
+				) {
+					return { ok: false as const, error: "Forbidden" };
 				}
 			} else if (caller.role !== "super_admin") {
 				return { ok: false as const, error: "Forbidden" };
@@ -104,11 +107,24 @@ export const mutateTopikServer = createServerFn({ method: "POST" })
 			
 			const { action, payload } = data;
 			
-			if (caller.role === "admin_prodi") {
+			if (isExamManagerRole(caller.role)) {
 				if (!(await operatorHasNav(caller, "modul")))
 					return { ok: false as const, error: "Forbidden" };
 				if (action === "bulkSet") return { ok: false as const, error: "Forbidden" };
-				if (allowedTopikIdsForCaller(caller) !== null) return { ok: false as const, error: "Forbidden" };
+				const item = payload as Partial<Topik>;
+				const existing = await prisma.topik.findUnique({
+					where: { id: String(item.id ?? "") },
+					select: { modulId: true },
+				});
+				if (
+					((action === "remove" || existing) &&
+						!(existing && (await operatorCanManageModul(caller, existing.modulId)))) ||
+					(action === "upsert" &&
+						(!(await operatorCanManageModul(caller, String(item.modulId ?? ""))) ||
+							(item.mataKuliahId && !operatorCanManageCourse(caller, item.mataKuliahId))))
+				) {
+					return { ok: false as const, error: "Forbidden" };
+				}
 			} else if (caller.role !== "super_admin") {
 				return { ok: false as const, error: "Forbidden" };
 			}
@@ -152,7 +168,7 @@ export const mutateSoalServer = createServerFn({ method: "POST" })
 			
 			const { action, payload } = data;
 			
-			if (caller.role === "admin_prodi") {
+			if (isExamManagerRole(caller.role)) {
 				if (!(await operatorHasNav(caller, "modul")))
 					return { ok: false as const, error: "Forbidden" };
 				if (action === "bulkSet") return { ok: false as const, error: "Forbidden" };
