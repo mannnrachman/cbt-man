@@ -43,6 +43,7 @@ Format ini mengikuti prinsip [Keep a Changelog](https://keepachangelog.com/id/1.
 
 ### Fixed
 
+- Layar "Sesi ujian dikunci" kembali tampil setelah peserta melewati batas meninggalkan halaman; sebelumnya muncul halaman galat karena data pengguna sudah dikosongkan.
 - Preferensi tampilan (jenis font, ukuran font, warna tema) tetap berlaku di sesi browser saat `localStorage` menolak penulisan (kuota penuh atau mode privat): penyimpanan gagal tidak lagi menghentikan pembaruan tampilan; pilihan hanya tidak bertahan setelah halaman dimuat ulang.
 - Demo Live Preview memakai jumlah soal aktual per topik, mencakup semua jenis soal serta alat bantu, dan tidak kedaluwarsa. Penyiapan ulang lokal mempertahankan sesi dan jawaban.
 
