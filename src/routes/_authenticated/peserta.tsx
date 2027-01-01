@@ -28,7 +28,8 @@ export const Route = createFileRoute("/_authenticated/peserta")({
 });
 
 function PesertaLayout() {
-	const user = useAuthStore((s) => s.user)!;
+	// Route context tetap ada saat penguncian ujian mengosongkan auth store.
+	const { user } = Route.useRouteContext();
 	const logout = useAuthStore((s) => s.logout);
 	const navigate = useNavigate();
 	const appLogo = configRepo.get().appLogo;

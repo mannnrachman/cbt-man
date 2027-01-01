@@ -79,5 +79,15 @@ test("privileged backup preserves current credentials and rejects unsafe restore
     for (const id of ["operator", "evaluator", "student"]) {
       assert.equal(await hashing.verifyPassword("original-password", (await db.prisma.user.findUnique({ where: { id } })).passwordHash), true);
     }
+    // The UI path parses the file first: users without a unit (the seeded admin) must survive it,
+    // and the sessions wiped by the restore must not turn success into a failure.
+    await db.prisma.user.update({ where: { id: "admin" }, data: { unitId: null } });
+    const exported = JSON.parse(JSON.stringify({ ...(await client.exportBackup()), files: undefined }));
+    const uiClient = load("src/lib/cbt/backup.ts", {
+      "./repos": { invalidateReposCache() {}, hydrateRepos: async () => { throw new Error("Unauthorized"); } },
+      "./types": r.types, "@/lib/server/backup/functions": server, "sonner": {},
+    });
+    await uiClient.importBackup(exported);
+    assert.equal((await db.prisma.user.findUnique({ where: { id: "admin" } })).unitId, null);
   } finally { await db.close(); }
 });
