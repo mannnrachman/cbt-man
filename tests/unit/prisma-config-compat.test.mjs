@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -31,4 +32,16 @@ test("Prisma loads the repository config with the overridden merger", async () =
   assert.equal(result.config.schema, resolve(root, "prisma/schema.prisma"));
   assert.equal(result.config.migrations.path, resolve(root, "prisma/migrations"));
   assert.equal(result.config.migrations.seed, "node prisma/seed.mjs");
+});
+
+test("Prisma resolves an effect release patched against the TemplateLiteral ReDoS", () => {
+  const { packages } = JSON.parse(readFileSync(new URL("../../package-lock.json", import.meta.url), "utf8"));
+  const versions = Object.entries(packages)
+    .filter(([path]) => path.endsWith("node_modules/effect"))
+    .map(([, entry]) => entry.version);
+  assert.ok(versions.length > 0);
+  for (const version of versions) {
+    const [major, minor, patch] = version.split(".").map(Number);
+    assert.ok(major > 3 || (major === 3 && (minor > 22 || (minor === 22 && patch >= 1))), version);
+  }
 });
