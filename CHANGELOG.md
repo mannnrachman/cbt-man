@@ -12,6 +12,8 @@ Format ini mengikuti prinsip [Keep a Changelog](https://keepachangelog.com/id/1.
 
 ### Changed
 
+- Pembuatan sesi memeriksa riwayat peserta dengan satu pencarian. Saat membuka ujian atau hasil, server hanya mengambil soal yang belum tersedia dalam salinan sesi. Uji beban lokal tersedia di `tests/load/exam.mjs`.
+- Berpindah soal tidak lagi mengirim ulang jawaban yang sudah masuk antrean penyimpanan otomatis. Server hanya membaca kolom yang diperlukan dan mengurai salinan soal sekali per penyimpanan.
 - Upgrade Prisma 6 ke 7.10.1 dengan driver adapter `better-sqlite3`. Format data SQLite tidak berubah, sehingga database lama langsung dipakai dan dapat kembali ke Prisma 6. Penulisan bersamaan tidak lagi berakhir dengan timeout pada beban tinggi. `DATABASE_URL` relatif tetap dihitung dari folder `prisma/`. Prisma 7 tidak membuat client saat `npm ci`, jadi `dev`, `build`, `typecheck`, dan `test:unit` menjalankan `prisma generate` lebih dulu.
 - Perbarui seluruh dependency ke rilis terbaru yang kompatibel, termasuk Vite 8, `@vitejs/plugin-react` 6, TanStack Start 1.170, TypeScript 6.0, lucide-react 1, react-day-picker 10, dan Nitro. Konflik peer TanStack yang membuat `npm install` gagal ikut teratasi. Prisma ditangani terpisah.
 - Warna bawaan berpindah dari hijau ke biru: aksen `#2F4FC4`, sidebar admin biru tua `#2A45B0` (navy `#16214F` di mode gelap) dengan teks menu semibold, dan logo/nama aplikasi di dalam kotak putih. Tombol utama (`Button` default/primary) kini memakai warna teks utama (hitam di mode terang, putih di mode gelap), dan ikon yang tadinya berwarna aksen kini memakai warna teks utama. Angka pada kartu ringkasan dashboard diperbesar menjadi 48 px. Palet hijau lama tetap tersedia sebagai pilihan tema Hijau.

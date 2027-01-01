@@ -51,7 +51,10 @@ export async function createSession(
 	userAgent?: string,
 	deviceFingerprint?: string,
 ): Promise<string> {
-	const config = await prisma.appConfig.findUnique({ where: { id: "app" } });
+	const config = await prisma.appConfig.findUnique({
+		where: { id: "app" },
+		select: { multiDevice: true },
+	});
 	if (config && !config.multiDevice) {
 		await prisma.session.deleteMany({ where: { userId } });
 	}
@@ -95,7 +98,10 @@ export async function validateSession(
 	}
 
 	// Enforce mobileLock and multiDevice from AppConfig
-	const config = await prisma.appConfig.findUnique({ where: { id: "app" } });
+	const config = await prisma.appConfig.findUnique({
+		where: { id: "app" },
+		select: { mobileLock: true, multiDevice: true },
+	});
 	if (config) {
 		// mobileLock: block mobile devices
 		if (config.mobileLock && row.userAgent) {
@@ -111,6 +117,7 @@ export async function validateSession(
 		// multiDevice: if false, only allow one active session per user
 		if (!config.multiDevice && row.deviceFingerprint) {
 			const otherSessions = await prisma.session.findMany({
+				select: { id: true },
 				where: {
 					userId: row.userId,
 					NOT: { id: token },
@@ -133,6 +140,7 @@ export async function validateSession(
 		.update({
 			where: { id: token },
 			data: { expiresAt: new Date(now + SESSION_TTL_MS) },
+			select: { id: true },
 		})
 		.catch(() => undefined);
 	return row.user;

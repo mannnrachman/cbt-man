@@ -127,3 +127,14 @@ test("participant polling reads only the current session state", () => {
   assert.match(route, /Sinkronisasi tertunda/);
   assert.match(server, /setResponseHeader\("Cache-Control", "private, no-store"\)/);
 });
+
+test("navigation only flushes edits that have not entered the autosave queue", () => {
+  const route = readFileSync(
+    new URL("../../src/routes/_authenticated/peserta.ujian.$id.kerjakan.tsx", import.meta.url),
+    "utf8",
+  );
+  const timer = route.slice(route.indexOf("saveTimer.current = setTimeout"), route.indexOf("function toggleOption"));
+  const navigate = route.slice(route.indexOf("function handleNavigateIdx"), route.indexOf("async function submit"));
+  assert.match(timer, /saveTimer\.current = null;[\s\S]*?saveParticipantSession\(nextSesi\)/);
+  assert.match(navigate, /if \(saveTimer\.current\)[\s\S]*?clearTimeout\(saveTimer\.current\)[\s\S]*?saveParticipantSession\(pending\)/);
+});

@@ -154,7 +154,23 @@ export const saveParticipantSesiServer = createServerFn({ method: "POST" })
 
 			const sesiRow = await prisma.sesiUjian.findUnique({
 				where: { id: data.sesiId },
-				include: { ujian: true },
+				select: {
+					pesertaId: true,
+					ujianId: true,
+					status: true,
+					endsAt: true,
+					soalIds: true,
+					soalSnapshot: true,
+					ujian: {
+						select: {
+							endAt: true,
+							ipRange: true,
+							poinBenar: true,
+							poinSalah: true,
+							poinKosong: true,
+						},
+					},
+				},
 			});
 			if (
 				!sesiRow ||
@@ -193,17 +209,14 @@ export const saveParticipantSesiServer = createServerFn({ method: "POST" })
 			}
 
 			const soalIds = parseJson<string[]>(sesiRow.soalIds, []);
-			const soalById = new Map(
-			(sesiRow.soalSnapshot
-				? parseJson<ReturnType<typeof mapSoal>[]>(sesiRow.soalSnapshot, [])
-				: []
-			).length > 0
-				? parseJson<ReturnType<typeof mapSoal>[]>(sesiRow.soalSnapshot, []).map((soal) => [soal.id, soal] as const)
+			const snapshot = parseJson<ReturnType<typeof mapSoal>[]>(sesiRow.soalSnapshot, []);
+			const questions = snapshot.length > 0
+				? snapshot
 				: (await prisma.soal.findMany({
 						where: { id: { in: soalIds } },
 						include: { jawaban: true },
-					})).map((row) => [row.id, mapSoal(row)] as const),
-		);
+					})).map(mapSoal);
+			const soalById = new Map(questions.map((soal) => [soal.id, soal] as const));
 			const jawaban = validateParticipantAnswers(soalIds, soalById, data.jawaban);
 			if (!jawaban) {
 				return { ok: false as const, error: "Jawaban ujian tidak valid." };
@@ -212,7 +225,7 @@ export const saveParticipantSesiServer = createServerFn({ method: "POST" })
 			const updateData =
 				data.action === "submit"
 					? (() => {
-							const graded = gradeAnswers(mapUjian(sesiRow.ujian), soalById, jawaban);
+							const graded = gradeAnswers(sesiRow.ujian, soalById, jawaban);
 							return {
 								status: "selesai" as const,
 								selesaiAt: BigInt(Date.now()),
@@ -599,7 +612,6 @@ export const createSesiServer = createServerFn({ method: "POST" })
 	.validator(z.object({ ujianId: z.string().min(1) }))
 	.handler(async ({ data }) => {
 		try {
-			await seedIfNeeded();
 			const caller = await requireCaller();
 			if (!caller || caller.role !== "mahasiswa") return { ok: false as const, error: "Forbidden" };
 
@@ -615,25 +627,19 @@ export const createSesiServer = createServerFn({ method: "POST" })
 			const ujian = mapUjian(ujianRow);
 			if (ujian.status !== "published") return { ok: false as const, error: "Ujian belum dipublikasikan." };
 
-			// 1. Idempotent resume: jika sudah ada sesi yang sedang berlangsung
+			// The unique pair still uses its index. findFirst avoids Prisma batching
+			// compound lookups past SQLite's parameter limit during a mass start.
 			const existing = await prisma.sesiUjian.findFirst({
-				where: { ujianId: ujian.id, pesertaId: caller.id, status: { not: "selesai" } },
-				select: { id: true },
+				where: { ujianId: ujian.id, pesertaId: caller.id },
+				select: { id: true, status: true },
 			});
 			if (existing) {
-				return { ok: true as const, sesiId: existing.id };
+				return existing.status === "selesai"
+					? { ok: false as const, error: "Ujian sudah selesai dikerjakan." }
+					: { ok: true as const, sesiId: existing.id };
 			}
 
-			// 2. Jika sudah pernah selesai
-			const finished = await prisma.sesiUjian.findFirst({
-				where: { ujianId: ujian.id, pesertaId: caller.id, status: "selesai" },
-				select: { id: true },
-			});
-			if (finished) {
-				return { ok: false as const, error: "Ujian sudah selesai dikerjakan." };
-			}
-
-			// 3. Validasi jadwal
+			// Validasi jadwal
 			const now = Date.now();
 			if (ujian.beginAt !== undefined && now < ujian.beginAt) {
 				return { ok: false as const, error: "Ujian belum dimulai" };
@@ -642,7 +648,7 @@ export const createSesiServer = createServerFn({ method: "POST" })
 				return { ok: false as const, error: "Ujian sudah berakhir" };
 			}
 
-			// 4. Validasi IP Range
+			// Validasi IP Range
 			if (ujian.ipRange) {
 				const ip = getRequestIP({ xForwardedFor: true }) ?? "unknown";
 				if (!ipInRanges(ip, ujian.ipRange)) {
@@ -653,10 +659,11 @@ export const createSesiServer = createServerFn({ method: "POST" })
 				}
 			}
 
-			// 5. Validasi Token
+			// Validasi Token
 			if (ujian.tokenAktif) {
-				const claimed = await prisma.tokenClaim.findUnique({
-					where: { ujianId_pesertaId: { ujianId: ujian.id, pesertaId: caller.id } },
+				const claimed = await prisma.tokenClaim.findFirst({
+					where: { ujianId: ujian.id, pesertaId: caller.id },
+					select: { id: true },
 				});
 				if (!claimed) {
 					return {
@@ -666,7 +673,7 @@ export const createSesiServer = createServerFn({ method: "POST" })
 				}
 			}
 
-			// 6. Pilih soal dari database
+			// Pilih soal dari database
 			const allSoal = await prisma.soal.findMany({
 				where: {
 					topikId: { in: ujian.topicSets.map((ts) => ts.topikId) },
@@ -721,6 +728,7 @@ export const createSesiServer = createServerFn({ method: "POST" })
 			const sesiId = uid("se_");
 
 			await prisma.sesiUjian.create({
+				select: { id: true },
 				data: {
 					id: sesiId,
 					ujianId: ujian.id,
@@ -753,8 +761,8 @@ export const createSesiServer = createServerFn({ method: "POST" })
 			if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
 				const retryCaller = await requireCaller();
 				if (!retryCaller) return { ok: false as const, error: "Forbidden" };
-				const existing = await prisma.sesiUjian.findUnique({
-					where: { ujianId_pesertaId: { ujianId: data.ujianId, pesertaId: retryCaller.id } },
+				const existing = await prisma.sesiUjian.findFirst({
+					where: { ujianId: data.ujianId, pesertaId: retryCaller.id },
 					select: { id: true, status: true },
 				});
 				if (existing?.status !== "selesai") return { ok: true as const, sesiId: existing!.id };

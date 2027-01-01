@@ -232,7 +232,17 @@ export async function loadPesertaSnapshotRows(caller: UserRow): Promise<Snapshot
 	});
 	const ujianIds = new Set(ujian.map((item) => item.id));
 	const sesi = sesiRows.filter((item) => ujianIds.has(item.ujianId));
-	const soalIds = [...new Set(sesi.flatMap((item) => parseJson<string[]>(item.soalIds, [])))];
+	// Only legacy or partial snapshots need live questions. Check per session:
+	// the same question may be frozen in one exam and missing in another.
+	const missing = new Set<string>();
+	for (const item of sesi) {
+		const snapshot = parseJson<{ id: string }[]>(item.soalSnapshot, []);
+		const frozen = new Set(snapshot.map((question) => question.id));
+		for (const id of parseJson<string[]>(item.soalIds, [])) {
+			if (!frozen.has(id)) missing.add(id);
+		}
+	}
+	const soalIds = [...missing];
 	const soal =
 		soalIds.length === 0
 			? []

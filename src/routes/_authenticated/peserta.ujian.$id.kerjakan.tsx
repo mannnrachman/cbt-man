@@ -320,6 +320,8 @@ function RouteComponent() {
 
     if (saveTimer.current) clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(() => {
+      // Navigation only flushes edits that have not entered the save queue.
+      saveTimer.current = null;
       const done = beginSave();
       void saveParticipantSession(nextSesi).then((result) => {
         done(result.ok);

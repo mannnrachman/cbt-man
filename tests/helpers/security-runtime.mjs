@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -39,8 +39,11 @@ export function load(relativePath, dependencies = {}) {
 
 export function database() {
   const directory = mkdtempSync(join(tmpdir(), "cbt-security-test-"));
-  const url = `file:${join(directory, "test.db")}`;
+  const path = join(directory, "test.db");
+  const url = `file:${path}`;
   try {
+    // Some SQLite engines require the empty file to exist before migrate deploy.
+    writeFileSync(path, "", { flag: "wx" });
     execFileSync(process.execPath, ["node_modules/prisma/build/index.js", "migrate", "deploy"], {
       cwd: root, env: { ...process.env, DATABASE_URL: url }, timeout: 60_000, stdio: "pipe",
     });
