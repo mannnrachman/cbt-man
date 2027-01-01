@@ -12,6 +12,7 @@ Format ini mengikuti prinsip [Keep a Changelog](https://keepachangelog.com/id/1.
 
 ### Changed
 
+- Perbarui seluruh dependency ke rilis terbaru yang kompatibel, termasuk Vite 8, `@vitejs/plugin-react` 6, TanStack Start 1.170, TypeScript 6.0, lucide-react 1, react-day-picker 10, dan Nitro. Konflik peer TanStack yang membuat `npm install` gagal ikut teratasi. Prisma ditangani terpisah.
 - Warna bawaan berpindah dari hijau ke biru: aksen `#2F4FC4`, sidebar admin biru tua `#2A45B0` (navy `#16214F` di mode gelap) dengan teks menu semibold, dan logo/nama aplikasi di dalam kotak putih. Tombol utama (`Button` default/primary) kini memakai warna teks utama (hitam di mode terang, putih di mode gelap), dan ikon yang tadinya berwarna aksen kini memakai warna teks utama. Angka pada kartu ringkasan dashboard diperbesar menjadi 48 px. Palet hijau lama tetap tersedia sebagai pilihan tema Hijau.
 - Palet warna dipindah ke token semantik di `src/styles.css` (terang dan gelap). Tombol utama, tautan, dan cincin fokus memakai token aksen `--action` (biru `#2F4FC4` pada palet bawaan terang, biru muda pada palet gelap, hijau `#047A43` hanya pada tema Hijau), kuning tidak lagi menjadi warna hover/terpilih (kini abu netral), dan ungu dihapus dari palet grafik mode gelap. Kartu "Analisis Butir Soal" di halaman Analitik memakai warna aksen yang sama dengan kartu di sebelahnya.
 - Tes unit `tests/unit/ui-contrast.test.mjs` memeriksa rasio kontras token terang dan gelap pada setiap `npm run test:unit`.
