@@ -4,9 +4,13 @@ import path from "node:path";
 import { PrismaClient } from "@prisma/client";
 import { expect, test, type Page } from "@playwright/test";
 import * as XLSX from "xlsx";
+// @ts-expect-error -- helper is an untyped .mjs module shared with plain Node scripts
+import { createSqliteAdapter } from "../../src/lib/server/db/sqlite-adapter.mjs";
 
 const prisma = new PrismaClient({
-  datasources: { db: { url: process.env.DATABASE_URL ?? `file:${path.resolve("prisma/e2e.db")}` } },
+  adapter: createSqliteAdapter(
+    process.env.DATABASE_URL ?? `file:${path.resolve("prisma/e2e.db")}`,
+  ),
 });
 let modulId: string;
 let destinationId: string;

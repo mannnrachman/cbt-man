@@ -1,6 +1,8 @@
 import { PrismaClient } from "@prisma/client";
+import { createSqliteAdapter, loadLocalEnv } from "../src/lib/server/db/sqlite-adapter.mjs";
 
-const prisma = new PrismaClient();
+loadLocalEnv();
+const prisma = new PrismaClient({ adapter: createSqliteAdapter() });
 
 function parseJson(value, fallback) {
   try {

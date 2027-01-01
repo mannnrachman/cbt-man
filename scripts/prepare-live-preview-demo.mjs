@@ -8,7 +8,8 @@ const databaseUrl = confirmedDemoDatabaseUrl(
 );
 console.log(`Target database development terkonfirmasi: ${databaseUrl.slice(5)}`);
 const { PrismaClient } = await import("@prisma/client");
-const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
+const { createSqliteAdapter } = await import("../src/lib/server/db/sqlite-adapter.mjs");
+const prisma = new PrismaClient({ adapter: createSqliteAdapter(databaseUrl) });
 try {
   await prisma.$transaction(async (tx) => {
     const admin = await tx.user.findFirst({ where: { role: "super_admin", aktif: true } });

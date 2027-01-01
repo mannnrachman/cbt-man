@@ -1,7 +1,9 @@
 import { PrismaClient } from "@prisma/client";
+import { createSqliteAdapter, loadLocalEnv } from "../src/lib/server/db/sqlite-adapter.mjs";
 import { validateExamTopicSets } from "./domain-json.mjs";
 
-const prisma = new PrismaClient();
+loadLocalEnv();
+const prisma = new PrismaClient({ adapter: createSqliteAdapter() });
 const apply = process.argv.includes("--apply");
 
 const mappings = [

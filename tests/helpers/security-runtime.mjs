@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { runInNewContext } from "node:vm";
 import { PrismaClient } from "@prisma/client";
 import ts from "typescript";
+import { createSqliteAdapter } from "../../src/lib/server/db/sqlite-adapter.mjs";
 
 const require = createRequire(import.meta.url);
 const root = new URL("../../", import.meta.url);
@@ -47,7 +48,7 @@ export function database() {
     rmSync(directory, { recursive: true, force: true });
     throw error;
   }
-  const prisma = new PrismaClient({ datasources: { db: { url } } });
+  const prisma = new PrismaClient({ adapter: createSqliteAdapter(url) });
   return { prisma, async close() {
     await prisma.$disconnect();
     rmSync(directory, { recursive: true, force: true });
