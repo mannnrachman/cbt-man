@@ -10,6 +10,8 @@ QUESTION_COPIES=4 node tests/load/exam.mjs 50 100 250 500 1000
 QUESTION_COPIES=4 LOAD_SECONDS=30 node tests/load/exam.mjs 1000
 ```
 
+`LOAD_TOKEN=1` mengaktifkan persyaratan token. Skrip memastikan peserta tanpa klaim ditolak, lalu menyiapkan klaim sintetis sebelum mengukur pembuatan sesi. Waktu distribusi dan penukaran token tidak termasuk. Jalankan tahap 500 dan 1.000 peserta untuk mendeteksi regresi batas parameter SQLite (P2029) ketika Prisma menggabungkan banyak pencarian berdasarkan pasangan ujian dan peserta.
+
 Setiap gelombang memanggil satu operasi untuk semua peserta sekaligus. Urutannya adalah membuat sesi (`start`), memuat data ujian (`open`), memeriksa status (`poll`), menyimpan dua versi jawaban (`save`, `save2`), mengumpulkan (`submit`), dan memuat hasil (`result`). Waktu dalam milidetik dihitung dari awal gelombang sampai operasi selesai, termasuk antrean. Angka p95 menunjukkan waktu ketika 95% operasi selesai.
 
 `LOAD_SECONDS` menambahkan beban di antara penyimpanan kedua dan pengumpulan. Setiap peserta mengubah esai dan menyimpan semua jawaban tiap dua detik serta memeriksa status tiap sepuluh detik. Waktu mulai peserta disebar merata. Latensi dihitung dari jadwal operasi. Bandingkan `elapsedMs` dengan durasi target untuk mendeteksi penumpukan pekerjaan. `QUESTION_COPIES` menggandakan soal demo dengan ID baru, tanpa memperpanjang teks atau menambah media.
