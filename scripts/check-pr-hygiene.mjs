@@ -69,7 +69,19 @@ export function packageIdentityErrors(packageJson, packageLock) {
   return errors;
 }
 
-export function migrationPolicyErrors(changes) {
+/** True bila hanya baris URL koneksi yang berbeda; itu tidak mengubah tabel apa pun. */
+export function onlyConnectionUrlChanged(before, after) {
+  const normalize = (schema) =>
+    schema
+      .replace(/^datasource\s+\w+\s*\{[^}]*\}/gm, (block) =>
+        block.replace(/^\s*(?:url|directUrl|shadowDatabaseUrl)\s*=.*$/gm, ""),
+      )
+      .replace(/\s+/g, " ")
+      .trim();
+  return normalize(before) === normalize(after);
+}
+
+export function migrationPolicyErrors(changes, { connectionUrlOnly = false } = {}) {
   const errors = [];
   const migrationChanges = changes.filter((change) => MIGRATION_PATH.test(change.path));
   for (const change of migrationChanges) {
@@ -82,7 +94,7 @@ export function migrationPolicyErrors(changes) {
   const newMigration = migrationChanges.some(
     (change) => change.code === "A" && /\/migration\.sql$/.test(change.path),
   );
-  if (schemaChanged && !newMigration) {
+  if (schemaChanged && !newMigration && !connectionUrlOnly) {
     errors.push("prisma/schema.prisma berubah tanpa migration baru di prisma/migrations/");
   }
   return errors;
@@ -157,7 +169,14 @@ function main() {
     if (reason) errors.push(`${change.path}: ${reason} tidak boleh masuk PR`);
   }
 
-  errors.push(...migrationPolicyErrors(changes));
+  const schemaPath = "prisma/schema.prisma";
+  const connectionUrlOnly =
+    changes.some((change) => change.path === schemaPath && change.code === "M") &&
+    onlyConnectionUrlChanged(
+      git(["show", `${base}:${schemaPath}`]),
+      git(["show", `${process.env.CI_HEAD_SHA?.trim() || "HEAD"}:${schemaPath}`]),
+    );
+  errors.push(...migrationPolicyErrors(changes, { connectionUrlOnly }));
   errors.push(...generatedRouteErrors(changes));
   errors.push(...packageIdentityErrors(readJson("package.json"), readJson("package-lock.json")));
 

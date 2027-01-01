@@ -6,6 +6,7 @@ import {
   generatedRouteErrors,
   hasLegacyBranding,
   migrationPolicyErrors,
+  onlyConnectionUrlChanged,
   shouldScanBranding,
   packageIdentityErrors,
 } from "../../scripts/check-pr-hygiene.mjs";
@@ -181,6 +182,23 @@ test("PR hygiene requires a new migration for schema changes and freezes applied
     ]),
     [],
   );
+});
+
+test("only a datasource URL change may skip the migration requirement", () => {
+  const schema = (datasource, model = "id String @id") =>
+    `generator client {\n  provider = "prisma-client-js"\n}\n\ndatasource db {\n  provider = ${datasource}\n}\n\nmodel A {\n  ${model}\n}\n`;
+  const before = schema('"sqlite"\n  url      = env("DATABASE_URL")');
+  assert.equal(onlyConnectionUrlChanged(before, schema('"sqlite"')), true);
+  assert.equal(onlyConnectionUrlChanged(before, schema('"postgresql"')), false);
+  assert.equal(onlyConnectionUrlChanged(before, schema('"sqlite"', "id Int @id")), false);
+  // A model field that happens to be called url is still a table change.
+  assert.equal(
+    onlyConnectionUrlChanged(schema('"sqlite"', "url String"), schema('"sqlite"', "id String @id")),
+    false,
+  );
+  const change = [{ code: "M", status: "M", path: "prisma/schema.prisma" }];
+  assert.deepEqual(migrationPolicyErrors(change, { connectionUrlOnly: true }), []);
+  assert.equal(migrationPolicyErrors(change).length, 1);
 });
 
 test("PR hygiene only accepts generated route tree changes alongside route sources", () => {
