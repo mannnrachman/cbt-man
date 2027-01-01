@@ -21,11 +21,13 @@ function TopikPage() {
   const { confirm, dialog } = useConfirmDialog();
   const { id: modulId } = useParams({ from: "/_authenticated/admin/modul/$id/topik" });
   const user = useAuthStore((s) => s.user);
-  const allowedSet = allowedTopikIdSet(user);
   const modul = modulRepo.byId(modulId);
   const canEdit = canManageCourse(user, modul?.mataKuliahId);
-  const filterMine = (list: Topik[]) =>
-    list.filter((t) => t.modulId === modulId && (!allowedSet || allowedSet.has(t.id)));
+  // Dihitung ulang setiap kali: topik yang baru ditambahkan belum ada di cakupan saat halaman dibuka.
+  const filterMine = (list: Topik[]) => {
+    const allowedSet = allowedTopikIdSet(user);
+    return list.filter((t) => t.modulId === modulId && (!allowedSet || allowedSet.has(t.id)));
+  };
   const [topiks, setTopiks] = useState<Topik[]>(filterMine(topikRepo.all()));
   const [nama, setNama] = useState("");
   const [editingTopik, setEditingTopik] = useState<Topik | null>(null);

@@ -16,6 +16,10 @@ import type { Modul, Topik, Soal } from "@/lib/cbt/types";
 import { isExamManagerRole } from "@/lib/cbt/roles";
 import { requireAuditLog } from "../db/audit";
 
+// Hanya kolomnya sendiri: relasi bersarang dari browser dapat memindahkan topik atau soal mata kuliah lain.
+const modulColumns = (item: Modul) => ({ nama: item.nama, aktif: item.aktif, mataKuliahId: item.mataKuliahId });
+const topikColumns = (item: Topik) => ({ modulId: item.modulId, mataKuliahId: item.mataKuliahId, nama: item.nama });
+
 async function audit(caller: any, entity: string, action: string, payload: any) {
 	if (caller) {
 		await requireAuditLog({
@@ -73,8 +77,8 @@ export const mutateModulServer = createServerFn({ method: "POST" })
 				} else {
 					await tx.modul.upsert({
 						where: { id: payload.id },
-						update: payload,
-						create: payload,
+						update: modulColumns(payload),
+						create: { id: payload.id, ...modulColumns(payload) },
 					});
 					await tx.topik.updateMany({
 						where: { modulId: payload.id },
@@ -140,8 +144,8 @@ export const mutateTopikServer = createServerFn({ method: "POST" })
 				} else
 					await tx.topik.upsert({
 						where: { id: payload.id },
-						update: payload,
-						create: payload,
+						update: topikColumns(payload),
+						create: { id: payload.id, ...topikColumns(payload) },
 					});
 			});
 			return { ok: true as const };

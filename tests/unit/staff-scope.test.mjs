@@ -122,7 +122,7 @@ test("staff see and change only what their course scope covers", async () => {
     // One extra topic lets a program admin work on that topic only.
     await prisma.user.update({ where: { id: "prodi" }, data: { allowedTopikIds: '["t2a"]' } });
     const extra = await view("prodi");
-    assert.deepEqual([extra.token, extra.sesi], [own.token, own.sesi]);
+    assert.deepEqual([extra.token, extra.sesi, extra.users], [own.token, own.sesi, own.users]);
     const { mutateModulServer: modul, mutateTopikServer: topik } = bank;
     assert.equal(await as("prodi", modul, "remove", { id: "m2" }), false);
     assert.equal(await as("prodi", topik, "remove", { id: "t2a" }), false);
@@ -142,6 +142,13 @@ test("staff see and change only what their course scope covers", async () => {
     ]) {
       assert.equal(await as("prodi", fn, "upsert", payload), false, JSON.stringify(payload));
     }
+    // Nested relations from the browser must not pull another course's topics or questions in.
+    await prisma.soal.create({ data: { id: "q2", topikId: "t2b", detail: "x", tipe: "pg", kesulitan: "mudah", pembahasan: "", createdAt: 1n } });
+    await as("prodi", modul, "upsert", { id: "m3", nama: "Baru", aktif: true, mataKuliahId: "mk1", topik: { connect: { id: "t2b" } } });
+    await as("prodi", topik, "upsert", { id: "t3", modulId: "m3", nama: "Bab 1", soal: { connect: { id: "q2" } } });
+    assert.equal((await prisma.topik.findUnique({ where: { id: "t2b" } })).modulId, "m2");
+    assert.equal((await prisma.soal.findUnique({ where: { id: "q2" } })).topikId, "t2b");
+
     // An empty scope still means no limit, as before.
     assert.deepEqual((await view("bebas")).token, ["k1", "k2"]);
     assert.equal(await as("bebas", modul, "upsert", { id: "m6", nama: "x", aktif: true }), true);

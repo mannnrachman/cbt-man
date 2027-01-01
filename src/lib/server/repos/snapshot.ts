@@ -106,9 +106,9 @@ export function operatorSnapshot(rows: SnapshotRows, caller: UserRow): Snapshot 
 				|| (!!item.mataKuliahId && allowedMataKuliahIds.has(item.mataKuliahId))
 				|| (!!penawaran && allowedMataKuliahIds.has(penawaran.mataKuliahId));
 		});
-	// Token dan sesi (yang memuat kunci jawaban) memakai aturan yang sama dengan operatorCanTouchUjian:
+	// Token, sesi (yang memuat kunci jawaban), dan peserta memakai aturan yang sama dengan operatorCanTouchUjian:
 	// satu topik yang cocok cukup untuk melihat ujiannya, tidak cukup untuk isinya.
-	const ujianIds = new Set(ujian.filter((item) => {
+	const ujianPenuh = ujian.filter((item) => {
 		const topicSets = parseJson<{ topikId: string }[]>(item.topicSets, []);
 		return requestedUjianScopeAllowed({
 			unrestricted,
@@ -119,17 +119,18 @@ export function operatorSnapshot(rows: SnapshotRows, caller: UserRow): Snapshot 
 			penawaranRequested: !!item.penawaranId,
 			penawaranMataKuliahId: item.penawaranId ? penawaranById.get(item.penawaranId)?.mataKuliahId : undefined,
 		});
-	}).map((item) => item.id));
+	});
+	const ujianIds = new Set(ujianPenuh.map((item) => item.id));
 	const sesi = rows.sesi.filter((item) => ujianIds.has(item.ujianId));
 	const token = rows.token.filter((item) => ujianIds.has(item.ujianId));
 	const visibleUnitIds = new Set(
 
-		ujian.flatMap((item) => parseJson<string[]>(item.groupIds, [])),
+		ujianPenuh.flatMap((item) => parseJson<string[]>(item.groupIds, [])),
 	);
 	// Ujian kelas tidak memakai groupIds; pesertanya adalah anggota kelas mata kuliah itu.
 	const visiblePesertaIds = new Set([
 		...sesi.map((item) => item.pesertaId),
-		...ujian.flatMap((item) => (item.penawaranId && penawaranById.get(item.penawaranId)?.pesertaIds) || []),
+		...ujianPenuh.flatMap((item) => (item.penawaranId && penawaranById.get(item.penawaranId)?.pesertaIds) || []),
 	]);
 	const users = rows.users.filter((item) => {
 		if (item.id === caller.id) return true;
