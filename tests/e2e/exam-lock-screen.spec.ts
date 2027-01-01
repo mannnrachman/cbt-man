@@ -1,9 +1,11 @@
 import path from "node:path";
 import { expect, test } from "@playwright/test";
 import { PrismaClient } from "@prisma/client";
+// @ts-expect-error -- helper is an untyped .mjs module shared with plain Node scripts
+import { createSqliteAdapter } from "../../src/lib/server/db/sqlite-adapter.mjs";
 
 const url = process.env.DATABASE_URL ?? `file:${path.resolve("prisma/e2e.db")}`;
-const db = new PrismaClient({ datasources: { db: { url } } });
+const db = new PrismaClient({ adapter: createSqliteAdapter(url) });
 const id = `e2e-lock-${Date.now()}`;
 
 test.beforeAll(async () => {

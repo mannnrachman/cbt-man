@@ -25,9 +25,8 @@ try {
     "migrate",
     "diff",
     "--exit-code",
-    "--from-url",
-    env.DATABASE_URL,
-    "--to-schema-datamodel",
+    "--from-config-datasource",
+    "--to-schema",
     "prisma/schema.prisma",
   ]);
   console.log("✅ Fresh SQLite migrations match prisma/schema.prisma.");

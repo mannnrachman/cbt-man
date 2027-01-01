@@ -2,10 +2,12 @@ import { webcrypto } from "node:crypto";
 import pkg from "@prisma/client";
 const { PrismaClient } = pkg;
 
+import { createSqliteAdapter, loadLocalEnv } from "../src/lib/server/db/sqlite-adapter.mjs";
 import { createSeedDataset, seedDatabase } from "../src/lib/server/db/seed-shared.mjs";
 
 const cryptoApi = globalThis.crypto ?? webcrypto;
-const prisma = new PrismaClient();
+loadLocalEnv();
+const prisma = new PrismaClient({ adapter: createSqliteAdapter() });
 
 function uid(prefix = "") {
   return prefix + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);

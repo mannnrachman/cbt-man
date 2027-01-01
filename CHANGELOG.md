@@ -12,6 +12,7 @@ Format ini mengikuti prinsip [Keep a Changelog](https://keepachangelog.com/id/1.
 
 ### Changed
 
+- Upgrade Prisma 6 ke 7.10.1 dengan driver adapter `better-sqlite3`. Format data SQLite tidak berubah, sehingga database lama langsung dipakai dan dapat kembali ke Prisma 6. Penulisan bersamaan tidak lagi berakhir dengan timeout pada beban tinggi. `DATABASE_URL` relatif tetap dihitung dari folder `prisma/`. Prisma 7 tidak membuat client saat `npm ci`, jadi `dev`, `build`, `typecheck`, dan `test:unit` menjalankan `prisma generate` lebih dulu.
 - Perbarui seluruh dependency ke rilis terbaru yang kompatibel, termasuk Vite 8, `@vitejs/plugin-react` 6, TanStack Start 1.170, TypeScript 6.0, lucide-react 1, react-day-picker 10, dan Nitro. Konflik peer TanStack yang membuat `npm install` gagal ikut teratasi. Prisma ditangani terpisah.
 - Warna bawaan berpindah dari hijau ke biru: aksen `#2F4FC4`, sidebar admin biru tua `#2A45B0` (navy `#16214F` di mode gelap) dengan teks menu semibold, dan logo/nama aplikasi di dalam kotak putih. Tombol utama (`Button` default/primary) kini memakai warna teks utama (hitam di mode terang, putih di mode gelap), dan ikon yang tadinya berwarna aksen kini memakai warna teks utama. Angka pada kartu ringkasan dashboard diperbesar menjadi 48 px. Palet hijau lama tetap tersedia sebagai pilihan tema Hijau.
 - Palet warna dipindah ke token semantik di `src/styles.css` (terang dan gelap). Tombol utama, tautan, dan cincin fokus memakai token aksen `--action` (biru `#2F4FC4` pada palet bawaan terang, biru muda pada palet gelap, hijau `#047A43` hanya pada tema Hijau), kuning tidak lagi menjadi warna hover/terpilih (kini abu netral), dan ungu dihapus dari palet grafik mode gelap. Kartu "Analisis Butir Soal" di halaman Analitik memakai warna aksen yang sama dengan kartu di sebelahnya.
@@ -56,7 +57,7 @@ Format ini mengikuti prinsip [Keep a Changelog](https://keepachangelog.com/id/1.
 
 ### Security
 
-- Gunakan override `effect@3.22.1` khusus `@prisma/config@6.19.3` untuk menutup celah ReDoS pada `effect` <= 3.22.0 tanpa mengganti versi Prisma.
+- Gunakan override `effect@3.22.1` untuk `@prisma/config@7.10.1` (celah ReDoS) dan `mysql2@3.27.0` (celah SQL injection). Keduanya paket bawaan CLI Prisma; aplikasi ini tidak memakai MySQL.
 - Penyiapan demo wajib memakai `NODE_ENV=development`, URL SQLite lokal absolut, dan konfirmasi path database sebenarnya sebelum Prisma diinisialisasi.
 
 ### Deprecated
