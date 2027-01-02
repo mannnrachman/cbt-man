@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { aturZona, ZONA_BAWAAN } from "./time";
 import { getCbtSnapshot, getPublicBootConfigServer } from "@/lib/server/snapshot/functions";
 import { claimExamToken as claimExamTokenServer, mutateUjianServer, mutateTokenServer } from "@/lib/server/ujian/functions";
 import { saveSettingsServer } from "@/lib/server/config/functions";
@@ -90,6 +91,7 @@ const cache = {
 		pesanLogin: "Selamat datang di aplikasi ujian online",
 		mobileLock: false,
 		multiDevice: false,
+		zonaWaktu: ZONA_BAWAAN,
 		roleAccess: {
 			admin_prodi: DEFAULT_OPERATOR_NAV,
 			evaluator: [
@@ -126,6 +128,7 @@ function applySnapshot(snapshot: Snapshot) {
 	cache.sesi = snapshot.sesi;
 	cache.waktuKhusus = snapshot.waktuKhusus;
 	cache.config = snapshot.config;
+	aturZona(snapshot.config.zonaWaktu);
 }
 
 export async function hydrateRepos(): Promise<void> {
@@ -592,6 +595,7 @@ export const configRepo = {
 	},
 	set(cfg: AppSettings): void {
 		cache.config = { ...cache.config, ...cfg };
+		aturZona(cache.config.zonaWaktu);
 		configPending = Promise.resolve(configPending).then(() =>
 			runConfigMutation(cfg),
 		);

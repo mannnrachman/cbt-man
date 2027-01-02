@@ -11,6 +11,7 @@ import {
   semesterRepo,
   waktuKhususPeserta,
 } from "@/lib/cbt/repos";
+import { formatWaktu } from "@/lib/cbt/time";
 import { useAuthStore } from "@/lib/cbt/auth-store";
 import {
   getExamAvailabilityMessage,
@@ -255,8 +256,8 @@ function PreUjianContent({
           <div className="space-y-6 rounded-lg border bg-card p-6 lg:sticky lg:top-8">
             {khusus && jadwal.endAt === khusus.endAt && !sesiSelesai && (
               <p role="status" className="rounded-lg border p-4 text-ui">
-                Anda mendapat jam khusus: {new Date(khusus.beginAt).toLocaleString("id-ID")} sampai{" "}
-                {new Date(khusus.endAt).toLocaleString("id-ID")}.
+                Anda mendapat jam khusus: {formatWaktu(khusus.beginAt)} sampai{" "}
+                {formatWaktu(khusus.endAt)}.
               </p>
             )}
             {!canOpen && (

@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { ujianRepo, unitAkademikRepo, hydrateRepos, invalidateReposCache, mataKuliahRepo, semesterRepo, penawaranRepo, sesiRepo } from "@/lib/cbt/repos";
 
 import { uid } from "@/lib/cbt/storage";
-import { fromDateTimeLocal, toDateTimeLocal } from "@/lib/cbt/time";
+import { formatWaktu, fromDateTimeLocal, toDateTimeLocal, ZONA } from "@/lib/cbt/time";
 import { getExamAudienceMode, type ExamAudienceMode } from "@/lib/cbt/exam-audience";
 import type { Ujian, TopicSet } from "@/lib/cbt/types";
 import { Card, CardContent } from "@/components/ui/card";
@@ -44,22 +44,6 @@ import {
   visibleTopiks,
 } from "@/lib/cbt/access";
 import { fetchUjianByIdServer, mutateUjianServer, extendJadwalUjianServer } from "@/lib/server/ujian/functions";
-
-function formatReadableDate(value?: number) {
-  if (!value) return "";
-  try {
-    return new Date(value).toLocaleDateString("id-ID", {
-      weekday: "long",
-      day: "numeric",
-      month: "long",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  } catch {
-    return "";
-  }
-}
 
 export const Route = createFileRoute("/_authenticated/admin/ujian/$id")({
   loader: async () => {
@@ -656,16 +640,16 @@ function UjianEditor() {
             <div className="rounded-lg bg-muted/50 p-3 text-label space-y-1">
               <div className="font-semibold text-foreground">{u.nama}</div>
               <div className="text-muted-foreground">
-                Waktu Mulai: {u.beginAt ? new Date(u.beginAt).toLocaleString("id-ID") : "-"}
+                Waktu Mulai: {u.beginAt ? formatWaktu(u.beginAt) : "-"}
               </div>
               <div className="text-muted-foreground">
-                Waktu Selesai Sebelumnya: {u.endAt ? new Date(u.endAt).toLocaleString("id-ID") : "-"}
+                Waktu Selesai Sebelumnya: {u.endAt ? formatWaktu(u.endAt) : "-"}
               </div>
             </div>
 
             <div className="space-y-2">
               <label htmlFor="perpanjang-end-at" className="text-label font-semibold text-foreground">
-                Batas Waktu Selesai Baru
+                Batas Waktu Selesai Baru ({ZONA})
               </label>
               <Input
                 id="perpanjang-end-at"
@@ -772,7 +756,7 @@ function UjianEditor() {
               <div className="flex items-center justify-between">
                 <Label htmlFor="ujian-begin-at" className="flex items-center gap-1.5 text-label font-semibold text-foreground">
                   <Clock className="h-3.5 w-3.5 text-foreground" />
-                  Waktu Mulai
+                  Waktu Mulai ({ZONA})
                 </Label>
                 <span className="text-label text-muted-foreground">Awal gerbang dibuka</span>
               </div>
@@ -786,7 +770,7 @@ function UjianEditor() {
               <div className="text-label text-muted-foreground min-h-[1.25rem]">
                 {u.beginAt ? (
                   <span className="font-medium text-foreground">
-                    {formatReadableDate(u.beginAt)}
+                    {formatWaktu(u.beginAt, "full")}
                   </span>
                 ) : (
                   <span className="text-muted-foreground">Belum diatur</span>
@@ -799,7 +783,7 @@ function UjianEditor() {
               <div className="flex items-center justify-between">
                 <Label htmlFor="ujian-end-at" className="flex items-center gap-1.5 text-label font-semibold text-foreground">
                   <CalendarClock className="h-3.5 w-3.5 text-warn" />
-                  Waktu Selesai
+                  Waktu Selesai ({ZONA})
                 </Label>
                 <span className="text-label text-muted-foreground">Batas akhir mulai sesi</span>
               </div>
@@ -813,7 +797,7 @@ function UjianEditor() {
               <div className="text-label text-muted-foreground min-h-[1.25rem]">
                 {u.endAt ? (
                   <span className="font-medium text-foreground">
-                    {formatReadableDate(u.endAt)}
+                    {formatWaktu(u.endAt, "full")}
                   </span>
                 ) : (
                   <span className="text-muted-foreground">Belum diatur</span>

@@ -20,6 +20,7 @@ import {
 	participantExamViewTone,
 } from "@/lib/cbt/state-machines";
 import { refreshRepos, sesiRepo, ujianRepo, waktuKhususPeserta } from "@/lib/cbt/repos";
+import { formatWaktu } from "@/lib/cbt/time";
 import { serverNow } from "@/lib/cbt/server-clock";
 import { useMemo, useState } from "react";
 import { RichView } from "@/components/cbt/RichEditor";
@@ -129,7 +130,7 @@ function PesertaDashboard() {
 								const bisaLanjut = !!s && isSessionResumable(s, serverNow());
 								const examView = participantExamView(u, s, serverNow());
 								const opensAt = u.beginAt
-									? new Date(Number(u.beginAt)).toLocaleString("id-ID", { dateStyle: "long", timeStyle: "short", timeZone: "Asia/Jakarta" })
+									? formatWaktu(u.beginAt, "long")
 									: null;
 
 								return (

@@ -7,6 +7,7 @@ import { writeAuditLog } from "../db/audit";
 import { stringifyJson } from "../db/json";
 import { buildConfig, parseRoleAccess, type UserRow } from "../repos/mappers";
 import { NAV_KEYS, type NavKey } from "@/lib/cbt/types";
+import { zonaSah } from "@/lib/cbt/time";
 
 export const getFullConfigServer = createServerFn({ method: "GET" }).handler(
 	async () => {
@@ -40,6 +41,7 @@ const settingsSchema = z.object({
 	pesanLogin: z.string(),
 	mobileLock: z.boolean(),
 	multiDevice: z.boolean(),
+	zonaWaktu: z.string().refine(zonaSah, "Zona waktu tidak dikenal.").optional(),
 });
 
 /** Identitas dan pengaturan aplikasi. Hak akses role sengaja tidak diterima di sini. */

@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { sesiRepo, usersRepo, unitAkademikRepo, mataKuliahRepo, semesterRepo, esaiBelumDinilai } from "@/lib/cbt/repos";
+import { akhirHari, awalHari, formatWaktu, formatWaktuEkspor, ZONA } from "@/lib/cbt/time";
 
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -51,8 +52,8 @@ function RekapPage() {
     const u = users.find((x) => x.id === s.pesertaId);
     if (unitId !== "all" && u?.unitId !== unitId) return false;
 
-    if (dari && (s.selesaiAt ?? 0) < new Date(dari).getTime()) return false;
-    if (sampai && (s.selesaiAt ?? 0) > new Date(sampai).getTime() + 86_400_000) return false;
+    if (dari && (s.selesaiAt ?? 0) < awalHari(dari)) return false;
+    if (sampai && (s.selesaiAt ?? 0) >= akhirHari(sampai)) return false;
     return true;
   });
 
@@ -63,13 +64,6 @@ function RekapPage() {
     const smt = ex?.semesterId ? semesterRepo.byId(ex.semesterId) : null;
     const g = units.find((x) => x.id === u?.unitId);
     const durasi = s.mulaiAt && s.selesaiAt ? Math.round((s.selesaiAt - s.mulaiAt) / 1000) : 0;
-
-    function formatDateExcel(ms: number | undefined | null) {
-      if (!ms) return "-";
-      const d = new Date(ms);
-      const pad = (n: number) => n.toString().padStart(2, "0");
-      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
-    }
 
     return {
       nama: u?.namaLengkap ?? "-",
@@ -84,14 +78,14 @@ function RekapPage() {
       persen: s.maxSkor ? Math.round(((s.skorTotal ?? 0) / s.maxSkor) * 1000) / 10 : 0,
       menunggu: esaiBelumDinilai(s),
       durasi,
-      tanggal: s.selesaiAt ? new Date(s.selesaiAt).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" }) : "-",
-      mulaiAtStr: formatDateExcel(s.mulaiAt),
+      tanggal: s.selesaiAt ? formatWaktu(s.selesaiAt) : "-",
+      mulaiAtStr: formatWaktuEkspor(s.mulaiAt),
     };
   });
 
   function exportExcel() {
     const aoa: (string | number)[][] = [
-      ["No", "Waktu Mulai", "Nama Tes", "Username", "Nama", "Group", "Poin", "Status"],
+      ["No", `Waktu Mulai (${ZONA})`, "Nama Tes", "Username", "Nama", "Group", "Poin", "Status"],
       ...rows.map((r, i) => [i + 1, r.mulaiAtStr, r.ujian, r.username, r.nama, r.unit, r.skor, statusNilai(r.menunggu)]),
     ];
     exportSheet(`rekap-hasil-${Date.now()}.xlsx`, [{ name: "Rekap", aoa }]);

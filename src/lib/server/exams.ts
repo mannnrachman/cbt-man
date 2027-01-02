@@ -4,15 +4,17 @@ import { z } from "zod";
 import { prisma } from "@/lib/server/db/prisma";
 
 import { seedIfNeeded } from "@/lib/server/db/auth";
+import { akhirHari, aturZona, awalHari, tanggalDari } from "@/lib/cbt/time";
 import type { PublicExamSchedule } from "@/lib/cbt/types";
 
 export const getTodaysExamsServer = createServerFn({ method: "GET" }).handler(
 	async () => {
 		await seedIfNeeded();
-		const startOfDay = new Date();
-		startOfDay.setHours(0, 0, 0, 0);
-		const endOfDay = new Date();
-		endOfDay.setHours(23, 59, 59, 999);
+		// "Hari ini" mengikuti zona kampus yang dipilih.
+		aturZona((await prisma.appConfig.findUnique({ where: { id: "app" }, select: { zonaWaktu: true } }))?.zonaWaktu);
+		const hariIni = tanggalDari(Date.now());
+		const startOfDay = awalHari(hariIni);
+		const endOfDay = akhirHari(hariIni) - 1;
 
 		const ujianList = await prisma.ujian.findMany({
 					where: {
@@ -20,19 +22,19 @@ export const getTodaysExamsServer = createServerFn({ method: "GET" }).handler(
 				OR: [
 					{
 						beginAt: {
-							gte: BigInt(startOfDay.getTime()),
-							lte: BigInt(endOfDay.getTime()),
+							gte: BigInt(startOfDay),
+							lte: BigInt(endOfDay),
 						},
 					},
 					{
 						endAt: {
-							gte: BigInt(startOfDay.getTime()),
-							lte: BigInt(endOfDay.getTime()),
+							gte: BigInt(startOfDay),
+							lte: BigInt(endOfDay),
 						},
 					},
 					{
-						beginAt: { lte: BigInt(startOfDay.getTime()) },
-						endAt: { gte: BigInt(endOfDay.getTime()) },
+						beginAt: { lte: BigInt(startOfDay) },
+						endAt: { gte: BigInt(endOfDay) },
 					},
 				],
 			},

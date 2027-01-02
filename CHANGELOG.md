@@ -45,6 +45,7 @@ Format ini mengikuti prinsip [Keep a Changelog](https://keepachangelog.com/id/1.
 
 ### Fixed
 
+- Zona waktu kini dapat dipilih Super Admin di Pengaturan, untuk zona mana pun di dunia termasuk yang mengenal jam musim panas. Semua jam, isian jadwal, dan laporan mengikutinya, apa pun zona komputernya. Jadwal yang sudah dibuat tetap berlangsung pada saat yang sama. Instalasi yang ada memakai WIB.
 - Soal, kunci, dan pilihan jawaban dibekukan sejak peserta pertama mulai. Peserta setelah perpanjangan atau susulan menerima soal yang sama walaupun bank soal sudah diubah atau dihapus.
 - Jam mulai, jam selesai, dan durasi ujian terbit dapat diubah selama ujian belum mulai; setelah itu waktu hanya dapat ditambah.
 - Admin Jurusan dan Super Admin dapat memberi tambahan menit atau jam masuk khusus kepada satu atau beberapa peserta, dengan alasan yang tercatat di audit log.

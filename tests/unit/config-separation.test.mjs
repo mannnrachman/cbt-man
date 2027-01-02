@@ -28,6 +28,11 @@ test("saving settings never changes role access and the other way around", async
     const saved = await server.saveSettingsServer({ data: { ...stale, appName: "Nama Baru" } });
     assert.equal(saved.ok, true);
     assert.equal((await row()).roleAccess, access);
+    assert.equal((await server.saveSettingsServer({ data: settings(await row(), { zonaWaktu: "Asia/Tokyo" }) })).ok, true);
+    assert.equal((await row()).zonaWaktu, "Asia/Tokyo");
+    await assert.rejects(server.saveSettingsServer({ data: settings(await row(), { zonaWaktu: "Asia/Atlantis" }) }));
+    assert.equal((await server.saveSettingsServer({ data: settings(await row()) })).ok, true);
+    assert.equal((await row()).zonaWaktu, "Asia/Tokyo", "an older page without the field keeps the zone");
     assert.equal((await row()).appName, "Nama Baru");
 
     const before = settings(await row());

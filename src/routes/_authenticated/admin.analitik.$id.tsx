@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { createFileRoute, Link, useParams } from "@tanstack/react-router";
 import { ujianRepo, sesiRepo, usersRepo, hydrateRepos, mataKuliahRepo, semesterRepo, unitAkademikRepo, deleteAllExamSessions, gradeEssay, esaiBelumDinilai, soalUntukSesi } from "@/lib/cbt/repos";
+import { formatWaktu, formatWaktuEkspor, ZONA } from "@/lib/cbt/time";
 import { jawabanBenar, statusNilai } from "@/lib/cbt/scoring";
 import { StatusBadge } from "@/components/cbt/StatusBadge";
 import { exportSheet, stripHtml } from "@/lib/cbt/excel";
@@ -248,7 +249,7 @@ function DaftarPesertaTab({ ujian, sesis, refresh }: { ujian: Ujian, sesis: Sesi
                       <td className="p-4 text-center text-muted-foreground">
                         {s.mulaiAt ? (
                           <span suppressHydrationWarning>
-                            {new Date(s.mulaiAt).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })}
+                            {formatWaktu(s.mulaiAt)}
                           </span>
                         ) : "-"}
                       </td>
@@ -445,13 +446,6 @@ function ExamReportTab({ ujian, sesis }: { ujian: Ujian, sesis: SesiUjian[] }) {
     { name: "81-100", count: scores.filter(s => s > 80 && s <= 100).length },
   ];
 
-  function formatDateExcel(ms: number | undefined | null) {
-    if (!ms) return "-";
-    const d = new Date(ms);
-    const pad = (n: number) => n.toString().padStart(2, "0");
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
-  }
-
   function exportRekapExcel() {
     const users = usersRepo.all();
     const units = unitAkademikRepo.all();
@@ -461,7 +455,7 @@ function ExamReportTab({ ujian, sesis }: { ujian: Ujian, sesis: SesiUjian[] }) {
       const u = users.find(x => x.id === s.pesertaId);
       const g = units.find(x => x.id === u?.unitId);
       return [
-        formatDateExcel(s.mulaiAt),
+        formatWaktuEkspor(s.mulaiAt),
         ujian.nama,
         u?.username ?? "-",
         u?.namaLengkap ?? "-",
@@ -472,7 +466,7 @@ function ExamReportTab({ ujian, sesis }: { ujian: Ujian, sesis: SesiUjian[] }) {
     });
     
     const aoaRekap = [
-      ["No", "Waktu Mulai", "Nama Tes", "Username", "Nama", "Group", "Poin", "Status"],
+      ["No", `Waktu Mulai (${ZONA})`, "Nama Tes", "Username", "Nama", "Group", "Poin", "Status"],
       ...rowsRekap.map((r, i) => [i + 1, ...r])
     ];
 

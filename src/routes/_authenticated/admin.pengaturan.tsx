@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
+import { daftarZona, zonaSah } from "@/lib/cbt/time";
 import { Settings, Upload, Image as ImageIcon, Save } from "lucide-react";
 import { toast } from "sonner";
 import { AdminPage, AdminPageHeader } from "@/components/cbt/AdminPage";
@@ -29,6 +30,8 @@ export const Route = createFileRoute("/_authenticated/admin/pengaturan")({
 function PengaturanPage() {
   const [cfg, setCfg] = useState(configRepo.get());
   const { font, setFont, fontSize, setFontSize, accent, setAccent } = useThemeStore();
+  const [zona] = useState(() => daftarZona(Date.now()));
+  const zonaDipilih = zona.find(({ nama }) => nama === cfg.zonaWaktu)?.label ?? (zonaSah(cfg.zonaWaktu) ? cfg.zonaWaktu : undefined);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   async function save() {
@@ -137,6 +140,30 @@ function PengaturanPage() {
                 onChange={(e) => setCfg({ ...cfg, appDeskripsi: e.target.value })}
                 className="min-h-[80px] bg-muted border-border"
               />
+            </div>
+
+            <div className="space-y-2.5">
+              <Label htmlFor="zona-waktu" className="text-foreground font-semibold">Zona Waktu</Label>
+              <Input
+                id="zona-waktu"
+                list="daftar-zona"
+                onFocus={(e) => e.target.select()}
+                value={cfg.zonaWaktu}
+                onChange={(e) => setCfg({ ...cfg, zonaWaktu: e.target.value })}
+                aria-describedby="zona-waktu-ket"
+                aria-invalid={!zonaDipilih}
+                className="bg-muted border-border sm:w-96"
+              />
+              <datalist id="daftar-zona">
+                {zona.map(({ nama, label }) => <option key={nama} value={nama}>{label}</option>)}
+              </datalist>
+              <p className="text-label font-medium text-foreground" aria-live="polite">
+                {zonaDipilih ? `Dipilih: ${zonaDipilih}` : "Ketik nama kota, misalnya Tokyo, lalu pilih dari daftar."}
+              </p>
+              <p id="zona-waktu-ket" className="text-label text-muted-foreground">
+                Ketik nama kota untuk mencari zona mana pun di dunia. Semua jam di aplikasi, isian jadwal, dan laporan memakai
+                zona ini. Ujian yang sudah dijadwalkan tetap berlangsung pada saat yang sama; hanya tulisan jamnya yang menyesuaikan.
+              </p>
             </div>
 
             <div className="space-y-2.5">

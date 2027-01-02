@@ -24,6 +24,7 @@ import { ensureSeed } from "@/lib/cbt/seed";
 import { Download, Upload, Trash2, AlertTriangle, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { AdminPage, AdminPageHeader } from "@/components/cbt/AdminPage";
+import { formatWaktu } from "@/lib/cbt/time";
 
 export const Route = createFileRoute("/_authenticated/admin/tools")({
   component: ToolsPage,
@@ -254,7 +255,7 @@ function ToolsPage() {
           {preview && (
             <div className="rounded border bg-muted/30 p-3 text-sm">
               <div className="mb-2 text-label text-muted-foreground">
-                Diekspor: {new Date(preview.exportedAt).toLocaleString()}
+                Diekspor: {formatWaktu(preview.exportedAt)}
               </div>
               <ul className="grid grid-cols-2 gap-1">
                 {Object.entries(preview.summary).map(([k, v]) => (

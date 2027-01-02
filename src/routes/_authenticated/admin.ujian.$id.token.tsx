@@ -1,6 +1,7 @@
 import { createFileRoute, Link, useParams } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { ujianRepo, tokenRepo, usersRepo } from "@/lib/cbt/repos";
+import { formatWaktu, fromDateTimeLocal, ZONA } from "@/lib/cbt/time";
 import { fetchUjianByIdServer, generateExamTokensServer, deleteExamTokenServer } from "@/lib/server/ujian/functions";
 import type { TokenUjian, Ujian } from "@/lib/cbt/types";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -80,7 +81,7 @@ function TokenPage() {
     if (generating) return;
     setGenerating(true);
     try {
-      const expireAtMs = expireDate ? new Date(expireDate).getTime() : undefined;
+      const expireAtMs = fromDateTimeLocal(expireDate);
       if (expireAtMs && expireAtMs <= Date.now()) {
         toast.error("Waktu kedaluwarsa harus di masa depan");
         setGenerating(false);
@@ -260,7 +261,7 @@ function TokenPage() {
               <div className="p-3 bg-muted/20 rounded-lg border space-y-3">
                 <div className="space-y-1.5">
                   <Label className="text-label font-medium flex items-center gap-1.5">
-                    <Clock className="w-3.5 h-3.5 text-foreground" /> Batas Waktu Kedaluwarsa
+                    <Clock className="w-3.5 h-3.5 text-foreground" /> Batas Waktu Kedaluwarsa ({ZONA})
                   </Label>
                   <Input
                     type="datetime-local"
@@ -338,10 +339,10 @@ function TokenPage() {
                       )}
                     </td>
                     <td className="p-3 text-label text-muted-foreground">
-                      {t.expireAt ? new Date(t.expireAt).toLocaleString("id-ID") : "Selamanya"}
+                      {t.expireAt ? formatWaktu(t.expireAt) : "Selamanya"}
                     </td>
                     <td className="p-3 text-label">
-                      {u ? `${u.namaLengkap} (${t.dipakaiAt ? new Date(t.dipakaiAt).toLocaleTimeString("id-ID") : ""})` : "-"}
+                      {u ? `${u.namaLengkap} (${t.dipakaiAt ? formatWaktu(t.dipakaiAt) : ""})` : "-"}
                     </td>
                     <td className="p-3 text-right">
                       <Button
