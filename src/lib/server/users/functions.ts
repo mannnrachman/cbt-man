@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { prisma } from "../db/prisma";
 import { deleteSessionsForUser } from "../db/session";
-import { operatorHasNav, requireCaller, requireAdminResult, seedIfNeeded } from "../db/auth";
+import { operatorCanTouchUjian, operatorHasNav, requireCaller, requireAdminResult, seedIfNeeded } from "../db/auth";
 import { resolveOperatorScopes } from "@/lib/cbt/ujian-scope";
 import { hashPassword } from "@/lib/cbt/hash";
 import { pesanGalat } from "../db/galat";
@@ -335,7 +335,7 @@ export const getPesertaList = createServerFn({ method: "GET" }).handler(
 			prisma.penawaranMataKuliah.findMany({ where: { mataKuliahId: { in: mataKuliahIds ?? [] } }, select: { pesertaIds: true } }),
 			prisma.ujian.findMany({
 				where: { OR: [{ mataKuliahId: { in: mataKuliahIds ?? [] } }, { penawaran: { mataKuliahId: { in: mataKuliahIds ?? [] } } }] },
-				select: { groupIds: true },
+				select: { id: true, groupIds: true },
 			}),
 			// Disaring di bawah, bukan lewat `in`: daftar id dapat melebihi batas parameter SQLite.
 			prisma.user.findMany({
@@ -346,7 +346,12 @@ export const getPesertaList = createServerFn({ method: "GET" }).handler(
 			prisma.unitAkademik.findMany({ select: { id: true, nama: true } }),
 		]);
 		const pesertaIds = new Set(kelas.flatMap((item) => parseJson<string[]>(item.pesertaIds, [])));
-		const unitIds = new Set(ujian.flatMap((item) => parseJson<string[]>(item.groupIds, [])));
+		// Unit peserta hanya dari ujian yang memang boleh dibuka staf ini.
+		const unitIds = new Set<string>();
+		for (const item of mataKuliahIds ? ujian : []) {
+			const groupIds = parseJson<string[]>(item.groupIds, []);
+			if (groupIds.length > 0 && (await operatorCanTouchUjian(caller, item.id))) for (const id of groupIds) unitIds.add(id);
+		}
 		const namaUnit = new Map(units.map((unit) => [unit.id, unit.nama]));
 		return mahasiswa
 			.filter((item) => !mataKuliahIds || pesertaIds.has(item.id) || (!!item.unitId && unitIds.has(item.unitId)))

@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
-import { configRepo, unitAkademikRepo, useDataPanel, usersRepo } from "@/lib/cbt/repos";
+import { configRepo, unitAkademikRepo, useDataPanel } from "@/lib/cbt/repos";
+import { getPesertaList } from "@/lib/server/users/functions";
 import { Card } from "@/components/ui/card";
 import { AdminPage, AdminPageHeader } from "@/components/cbt/AdminPage";
 import { Button } from "@/components/ui/button";
@@ -9,17 +10,19 @@ import { Printer } from "lucide-react";
 
 export const Route = createFileRoute("/_authenticated/admin/peserta/kartu")({
   component: KartuPage,
+  loader: () => getPesertaList(),
 });
 
 function KartuPage() {
-  // Data panel sudah dibatasi server: Admin Jurusan hanya menerima peserta ujiannya.
+  // Daftar yang sama dengan halaman Akun Peserta, sudah dibatasi server menurut cakupan stafnya.
+  const daftar = Route.useLoaderData();
   useDataPanel();
   const units = unitAkademikRepo.all();
   const [unitId, setUnitId] = useState<string>("all");
   // Memilih fakultas atau prodi mencakup prodi dan kelas di bawahnya.
   const dipilih = new Set([unitId]);
   for (const id of dipilih) for (const u of units) if (u.parentId === id) dipilih.add(u.id);
-  const peserta = usersRepo.all().filter((u) => u.role === "mahasiswa" && (unitId === "all" || (!!u.unitId && dipilih.has(u.unitId))));
+  const peserta = daftar.filter((u) => (unitId === "all" || (!!u.unitId && dipilih.has(u.unitId))));
 
   const appName = configRepo.get().appName || "CBT-MAN";
 

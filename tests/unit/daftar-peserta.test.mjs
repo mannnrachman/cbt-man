@@ -18,6 +18,8 @@ test("staff see the participants of their own courses only, without account deta
     }
     await addExam(prisma, "u1", { mataKuliahId: "mk1", groupIds: '["unitA"]' });
     await addExam(prisma, "u2", { mataKuliahId: "mk2", groupIds: '["unitB"]' });
+    // Mata kuliah ujian dan kelasnya berbeda: pengelola salah satunya tidak dapat membuka ujian ini.
+    await addExam(prisma, "u3", { mataKuliahId: "mk1", penawaranId: "k2", groupIds: '["unitB"]' });
     const daftar = async (id) => {
       caller = id;
       return [...await rt.users().getPesertaList()];

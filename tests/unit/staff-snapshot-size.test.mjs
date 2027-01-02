@@ -154,6 +154,10 @@ test("isi sesi, analisis, soal, dan pemakaian file ditolak di luar cakupan atau 
   assert.deepEqual(await pemakaian("admin"), { f_satu: 2, f_audio: 1, f_dua: 1 });
   assert.deepEqual(await pemakaian("pengelola"), { f_satu: 2, f_audio: 1 });
   assert.deepEqual(await pemakaian("lain"), { f_dua: 1 });
+  // Salinan ujian: soal yang sama tidak dihitung dua kali, soal yang sudah tidak ada di bank tetap dihitung.
+  const beku = (id) => ({ id, detail: '<img src="file://f_satu">', jawaban: [] });
+  await r.prisma.ujian.update({ where: { id: "u1" }, data: { soalBeku: JSON.stringify([beku("s1"), beku("sudah-dihapus")]) } });
+  assert.deepEqual(await pemakaian("pengelola"), { f_satu: 3, f_audio: 1 });
 
   await r.prisma.appConfig.update({ where: { id: "app" }, data: { roleAccess: '{"admin_prodi":["dashboard"]}' } });
   for (const [fn, data] of [[getSesiDetailServer, sesi], [getSesiAnalisisServer, ujian], [getSoalTopikServer, topik], [getPemakaianFileServer]]) {
