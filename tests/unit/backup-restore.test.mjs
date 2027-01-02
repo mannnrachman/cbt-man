@@ -223,6 +223,20 @@ test("older backup files stay restorable", async () => {
   } finally { await rt.close(); }
 });
 
+test("a token used by someone who no longer exists does not block a restore", async () => {
+  const rt = adminRuntime();
+  try {
+    const backup = legacyBackup(await rt.hash.hashPassword("x"));
+    backup.token[0].dipakaiOleh = "sudah-dihapus";
+    for (const data of [backup, { ...backup, tokenClaims: [] }]) {
+      const response = await rt.backupRoute(emptyServerAuth).POST({ request: restoreRequest(JSON.stringify(data)) });
+      assert.equal(response.status, 200);
+      assert.equal(await rt.prisma.tokenUjian.count(), 1);
+      assert.equal(await rt.prisma.tokenClaim.count(), 0);
+    }
+  } finally { await rt.close(); }
+});
+
 test("a refused restore leaves the data, the media, and the disk untouched", async () => {
   const rt = adminRuntime();
   const { prisma } = rt;

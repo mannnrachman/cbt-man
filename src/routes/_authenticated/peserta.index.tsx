@@ -18,13 +18,14 @@ import {
 	participantExamView,
 	participantExamViewTone,
 } from "@/lib/cbt/state-machines";
-import { sesiRepo, ujianRepo } from "@/lib/cbt/repos";
+import { refreshRepos, sesiRepo, ujianRepo } from "@/lib/cbt/repos";
 import { serverNow } from "@/lib/cbt/server-clock";
 import { useMemo, useState } from "react";
 import { RichView } from "@/components/cbt/RichEditor";
 
 
 export const Route = createFileRoute("/_authenticated/peserta/")({
+	beforeLoad: refreshRepos,
 	component: PesertaDashboard,
 });
 

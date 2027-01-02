@@ -99,6 +99,7 @@ function RouteComponent() {
   const saveTimer = useRef<NodeJS.Timeout | null>(null);
   const savingRef = useRef<Promise<void> | null>(null);
   const savedRef = useRef<SesiUjian["jawaban"]>([]); // versi yang sudah diterima server
+  const sentRef = useRef<SesiUjian["jawaban"][]>([]); // dikirim sejak itu, belum tentu diterima
   const failuresRef = useRef(0);
   const nextTimeUpRef = useRef(0);
   const closedRef = useRef(false);
@@ -298,6 +299,7 @@ function RouteComponent() {
 
     const handleBeforeUnload = () => {
       if (sesiRef.current && unsavedAnswers(sesiRef.current.jawaban, savedRef.current).length > 0) {
+        noteSent(sesiRef.current);
         void saveParticipantSession(sesiRef.current);
       }
     };
@@ -332,9 +334,15 @@ function RouteComponent() {
     const current = sesiRef.current;
     if (!current) return 0;
     const unsaved = unsavedAnswers(current.jawaban, savedRef.current);
-    writeAnswerBackup(current.id, current.pesertaId, unsaved);
+    writeAnswerBackup(current.id, current.pesertaId, unsaved, [savedRef.current, ...sentRef.current]);
     setUnsavedCount(unsaved.length);
     return unsaved.length;
+  }
+
+  function noteSent(pending: SesiUjian) {
+    if (sentRef.current.at(-1) === pending.jawaban) return;
+    sentRef.current.push(pending.jawaban);
+    refreshUnsaved();
   }
 
   function cancelScheduledSave() {
@@ -363,11 +371,13 @@ function RouteComponent() {
     if (unsavedAnswers(pending.jawaban, savedRef.current).length === 0) return;
 
     const done = beginSave();
+    noteSent(pending);
     savingRef.current = saveParticipantSession(pending)
       .then(async (result) => {
         done(result.ok);
         if (result.ok) {
           savedRef.current = pending.jawaban;
+          sentRef.current = [];
           failuresRef.current = 0;
           setSaveProblem(null);
           if (refreshUnsaved() > 0 && !closedRef.current) scheduleSave(AUTOSAVE_DELAY_MS);

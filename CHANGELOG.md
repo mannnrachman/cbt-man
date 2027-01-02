@@ -45,6 +45,10 @@ Format ini mengikuti prinsip [Keep a Changelog](https://keepachangelog.com/id/1.
 
 ### Fixed
 
+- Jawaban yang sudah diganti dari komputer lain tidak lagi tertimpa salinan lama di komputer sebelumnya.
+- Nilai yang baru terbuka setelah ujian berakhir tampil tanpa memuat ulang halaman, dan total nilai esai dibulatkan dua desimal.
+- Gambar dan audio soal pada hasil dan penilaian tetap terbuka setelah soalnya dihapus dari bank. Analisis butir memakai kunci yang dipakai saat menilai.
+- Backup yang memuat token milik pengguna yang sudah dihapus dapat dipulihkan.
 - Semua jawaban server membawa CSP, larangan bingkai, nosniff, Referrer-Policy, dan Permissions-Policy; HSTS dapat diaktifkan dengan `ENABLE_HSTS`.
 - Aplikasi berjalan sebagai pengguna biasa dengan server Node khusus production; kepemilikan volume lama disesuaikan otomatis oleh Compose.
 - **Perlu dicek saat memperbarui:** IP peserta kini diambil dari alamat koneksi. Bila aplikasi berada di belakang proxy, isi `TRUSTED_PROXY_HOPS` (satu nginx: `1`); tanpa itu ujian dengan batas IP menolak peserta. Petunjuknya ada di README.
