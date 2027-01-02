@@ -15,13 +15,7 @@ import { uid } from "./id.server";
 export type MutationAction = "upsert" | "remove" | "bulkSet";
 export type MutationAuthResult = { ok: true } | { ok: false; error: string };
 
-export const OPERATOR_SESSION_KEYS: NavKey[] = [
-	"ujian",
-	"hasil",
-	"evaluasi",
-	"laporan",
-	"leaderboard",
-];
+export { LEMBAR_JAWABAN_KEYS, OPERATOR_SESSION_KEYS } from "@/lib/cbt/roles";
 
 export async function operatorAccessKeys(role: string): Promise<Set<NavKey>> {
 	const config = await prisma.appConfig.findUnique({ where: { id: "app" } });

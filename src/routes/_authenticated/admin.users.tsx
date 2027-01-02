@@ -4,6 +4,8 @@ import { revokeUserSessionsServer, upsertUserServer, getUsersList, mutateUserSer
 import { getUnitAkademikList } from "@/lib/server/akademik/functions";
 import { uid } from "@/lib/cbt/storage";
 import type { Role, User, UnitAkademik } from "@/lib/cbt/types";
+import { ROLE_LABEL } from "@/lib/cbt/roles";
+import { tandaiDataUsang } from "@/lib/cbt/repos";
 
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -55,6 +57,7 @@ function UsersPage() {
   const itemsPerPage = 10;
 
   function refresh() {
+    tandaiDataUsang();
     router.invalidate();
   }
 

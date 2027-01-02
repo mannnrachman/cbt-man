@@ -5,7 +5,7 @@ import { getCbtSnapshot, getPublicBootConfigServer } from "@/lib/server/snapshot
 import { claimExamToken as claimExamTokenServer, mutateUjianServer, mutateTokenServer } from "@/lib/server/ujian/functions";
 import { saveSettingsServer } from "@/lib/server/config/functions";
 import { mutateUserServer } from "@/lib/server/users/functions";
-import { mutateModulServer, mutateTopikServer, mutateSoalServer } from "@/lib/server/modul/functions";
+import { mutateModulServer, mutateTopikServer, mutateSoalServer, importSoalServer } from "@/lib/server/modul/functions";
 import { mutateSesiServer, createSesiServer, getParticipantSesiStateServer, saveParticipantSesiServer, deleteAllExamSessionsServer } from "@/lib/server/sesi/functions";
 import { gradeEssayServer } from "@/lib/server/sesi/grading";
 import { getTodaysExamsServer } from "@/lib/server/exams";
@@ -17,6 +17,7 @@ import { mutatePenawaranMembershipServer } from "@/lib/server/akademik/functions
 import { getSesiDetailServer } from "@/lib/server/snapshot/detail";
 import { toast } from "sonner";
 import { ambilDetail } from "./detail";
+import { pesanGagal } from "./pesan-gagal";
 import { participantQuestionId } from "./session-answers";
 import { syncServerClock } from "./server-clock";
 import { hitungEsaiBelumDinilai, soalSesi } from "./scoring";
@@ -135,8 +136,30 @@ export function useLoadFailed(): boolean {
 	);
 }
 
+/** Naik setiap isi cache berubah, baik oleh pemuatan maupun oleh tindakan di tab ini. */
+let versiData = 0;
+const dataListeners = new Set<() => void>();
+
+function dataBerubah(): void {
+	versiData += 1;
+	dataListeners.forEach((listener) => listener());
+}
+
+/** Halaman yang membaca repo ikut tampil ulang saat datanya berubah; isian formulirnya tetap. */
+export function useDataPanel(): void {
+	useSyncExternalStore(
+		(listener) => {
+			dataListeners.add(listener);
+			return () => dataListeners.delete(listener);
+		},
+		() => versiData,
+	);
+}
+
 export function invalidateReposCache(): void {
 	loadPromise = null;
+	// Penyegaran yang sedang berjalan memuat keadaan sebelum ini, jadi hasilnya tidak dipakai.
+	versiData += 1;
 }
 
 function applySnapshot(snapshot: Snapshot) {
@@ -161,6 +184,9 @@ function applySnapshot(snapshot: Snapshot) {
 	cache.waktuKhusus = snapshot.waktuKhusus;
 	cache.config = snapshot.config;
 	aturZona(snapshot.config.zonaWaktu);
+	loadedAt = performance.now();
+	dataUsang = false;
+	dataBerubah();
 }
 
 export async function hydrateRepos(): Promise<void> {
@@ -168,7 +194,6 @@ export async function hydrateRepos(): Promise<void> {
 		loadPromise = getCbtSnapshot()
 			.then((snapshot) => {
 				applySnapshot(snapshot);
-				loadedAt = performance.now();
 				setLoadFailed(false);
 			})
 			.catch((error) => {
@@ -179,6 +204,51 @@ export async function hydrateRepos(): Promise<void> {
 	}
 
 	await loadPromise;
+}
+
+/** Data staf memuat semua ujian dan sesi, jadi paling sering diambil ulang sekali dalam rentang ini. */
+const UMUR_DATA_STAF_MS = 30_000;
+let dataUsang = false;
+let menyimpan = 0;
+let penyegaran: Promise<void> | null = null;
+
+/** Panggil setelah perubahan lewat fungsi server yang tidak ikut mengubah cache. */
+export function tandaiDataUsang(): void {
+	dataUsang = true;
+	versiData += 1;
+}
+
+/** Selama perubahan masih dikirim, data dari server bisa belum memuatnya. */
+function selamaMenyimpan<T>(request: Promise<T>): Promise<T> {
+	menyimpan += 1;
+	return request.finally(() => {
+		menyimpan -= 1;
+	});
+}
+
+/**
+ * Perbarui data staf bila sudah lama atau ditandai usang. Data yang tampil tidak dikosongkan dan tetap
+ * dipakai bila gagal; hasilnya dibuang bila sementara itu ada perubahan di tab ini.
+ */
+export function segarkanDataStaf(paksa = false): Promise<void> {
+	if (penyegaran) return penyegaran;
+	const perlu = paksa || dataUsang || performance.now() - loadedAt > UMUR_DATA_STAF_MS;
+	if (loadedAt === 0 || menyimpan > 0 || !perlu) return Promise.resolve();
+	const awal = versiData;
+	penyegaran = getCbtSnapshot({ signal: requestTimeout() })
+		.then((snapshot) => {
+			if (versiData !== awal) return;
+			applySnapshot(snapshot);
+			setLoadFailed(false);
+		})
+		.catch((error) => {
+			console.error("Data panel gagal diperbarui", error);
+			if (versiData === awal) setLoadFailed(true);
+		})
+		.finally(() => {
+			penyegaran = null;
+		});
+	return penyegaran;
 }
 
 /** Nilai terbuka karena waktu berlalu, bukan karena tindakan peserta, jadi data lama harus diambil ulang. */
@@ -236,6 +306,7 @@ export async function deleteAllExamSessions(
 		cache.token = cache.token.map((t) =>
 			t.ujianId === ujianId ? { ...t, dipakaiOleh: undefined, dipakaiAt: undefined } : t,
 		);
+		dataBerubah();
 	}
 	return result;
 }
@@ -356,7 +427,7 @@ function runEntityMutation(
 			return result;
 		})
 		.catch((error) => {
-			const message = error instanceof Error ? error.message : String(error);
+			const message = pesanGagal(error);
 			notifyMutationFailure(entity, message);
 			return { ok: false, error: message };
 		});
@@ -366,17 +437,27 @@ function runEntityMutation(
 function createRepo<T extends { id: string }, W extends T = T>(
 	entity: EntityName,
 	getList: () => T[],
-	setList: (items: T[]) => void,
+	simpanList: (items: T[]) => void,
 ) {
+	const setList = (items: T[]) => {
+		simpanList(items);
+		dataBerubah();
+	};
 	let pending: Promise<MutationResult> | null = null;
+	let antre = 0;
 
 	function enqueue(
 		action: "upsert" | "remove" | "bulkSet",
 		payload: unknown,
 	): void {
-		pending = Promise.resolve(pending).then(() =>
-			runEntityMutation(entity, action, payload),
-		);
+		// Dari perubahan yang antre bersama, `flush` melaporkan kegagalan pertama, bukan hasil terakhir.
+		const antrean = antre > 0 ? pending : null;
+		antre++;
+		pending = selamaMenyimpan(Promise.resolve(antrean).then(async (sebelumnya) => {
+			const hasil = await runEntityMutation(entity, action, payload);
+			antre--;
+			return sebelumnya && !sebelumnya.ok ? sebelumnya : hasil;
+		}));
 	}
 
 	return {
@@ -480,6 +561,16 @@ export const soalRepo = createRepo<SoalRingkas, Soal>(
 	},
 );
 
+/** Simpan hasil impor sekaligus; lihat `importSoalServer`. Daftar di halaman ini diambil ulang bila berhasil. */
+export async function imporSoal(data: Parameters<typeof importSoalServer>[0]["data"]): Promise<MutationResult> {
+	const hasil = await importSoalServer({ data });
+	if (hasil.ok) {
+		invalidateReposCache();
+		await hydrateRepos().catch(() => undefined);
+	}
+	return hasil;
+}
+
 export function soalBySessionId(sessionId: string, soalId: string): Soal | undefined {
 	const id = participantQuestionId(sessionId, soalId);
 	return cache.soalPeserta.find((item) => item.id === id);
@@ -501,8 +592,9 @@ export const penawaranRepo = {
 		const item = cache.penawaran.find((value) => value.id === id);
 		return item ? { ...item, pengampuIds: [...item.pengampuIds], pesertaIds: [...item.pesertaIds] } : undefined;
 	},
-	updateMembership(item: PenawaranMataKuliah): Promise<MutationResult> {
-		const previous = cache.penawaran.find((value) => value.id === item.id);
+	/** `dilihat` adalah kelas saat formulir dibuka; cache bisa sudah diperbarui sejak itu. */
+	updateMembership(item: PenawaranMataKuliah, dilihat?: PenawaranMataKuliah): Promise<MutationResult> {
+		const previous = dilihat ?? cache.penawaran.find((value) => value.id === item.id);
 		if (!previous) {
 			const error = "Kelas mata kuliah tidak ditemukan.";
 			notifyMutationFailure("penawaran", error);
@@ -511,6 +603,7 @@ export const penawaranRepo = {
 		const expectedPengampuIds = [...previous.pengampuIds];
 		const expectedPesertaIds = [...previous.pesertaIds];
 		upsertArrayItem(cache.penawaran, item);
+		dataBerubah();
 		const request = () => mutatePenawaranMembershipServer({
 			data: {
 				id: item.id,
@@ -528,14 +621,15 @@ export const penawaranRepo = {
 			if (current && JSON.stringify(current.pengampuIds) === JSON.stringify(item.pengampuIds)
 				&& JSON.stringify(current.pesertaIds) === JSON.stringify(item.pesertaIds)) {
 				upsertArrayItem(cache.penawaran, result.penawaran);
+				dataBerubah();
 			}
 			return result;
 		}).catch((error) => {
-			const message = error instanceof Error ? error.message : String(error);
+			const message = pesanGagal(error);
 			notifyMutationFailure("penawaran", message);
 			return { ok: false as const, error: message };
 		});
-		penawaranMembershipPending = penawaranMembershipPending.then(request, request);
+		penawaranMembershipPending = selamaMenyimpan(penawaranMembershipPending.then(request, request));
 		return penawaranMembershipPending;
 	},
 };
@@ -618,6 +712,7 @@ async function kirimNilai(data: GradeEssayInput): Promise<GradeEssayResult> {
 				cache.sesi = cache.sesi.map((item) =>
 					item.id === data.sesiId ? { ...item, ...total, esaiBelumDinilai: belum } : item,
 				);
+				dataBerubah();
 			}
 		}
 		return result.ok
@@ -642,7 +737,7 @@ function runConfigMutation(cfg: AppSettings): Promise<MutationResult> {
 			return result;
 		})
 		.catch((error) => {
-			const message = error instanceof Error ? error.message : String(error);
+			const message = pesanGagal(error);
 			notifyMutationFailure("config", message);
 			return { ok: false, error: message };
 		});
@@ -655,8 +750,9 @@ export const configRepo = {
 	set(cfg: AppSettings): void {
 		cache.config = { ...cache.config, ...cfg };
 		aturZona(cache.config.zonaWaktu);
-		configPending = Promise.resolve(configPending).then(() =>
-			runConfigMutation(cfg),
+		dataBerubah();
+		configPending = selamaMenyimpan(
+			Promise.resolve(configPending).then(() => runConfigMutation(cfg)),
 		);
 	},
 	async flush(): Promise<MutationResult> {

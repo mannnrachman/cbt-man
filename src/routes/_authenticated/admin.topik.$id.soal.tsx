@@ -321,7 +321,8 @@ function DaftarSoal({ topik, modul, soals, muatUlang }: { topik: Topik; modul: M
         )}
       </div>
 
-      <SoalDialog open={open} onOpenChange={setOpen} editing={editing} topikId={topikId} onSaved={refresh} />
+      {/* Dipasang ulang setiap dibuka; form yang dipertahankan akan memuat isi dan ID soal sebelumnya. */}
+      {open && <SoalDialog open={open} onOpenChange={setOpen} editing={editing} topikId={topikId} onSaved={refresh} />}
 
       {/* Move Selected Questions Dialog */}
       <Dialog open={moveDialogOpen} onOpenChange={setMoveDialogOpen}>
@@ -389,24 +390,6 @@ function SoalDialog({
   );
 
   const [saving, setSaving] = useState(false);
-
-  const editingId = editing?.id ?? "new";
-  const [lastInit, setLastInit] = useState<string>("");
-  if (open && lastInit !== editingId) {
-    setLastInit(editingId);
-    setDetail(editing?.detail ?? "");
-    setTipe(editing?.tipe ?? "pg");
-    setKesulitan(editing?.kesulitan ?? "sedang");
-    setPembahasan(editing?.pembahasan ?? "");
-    setAudioFileId(editing?.audioFileId);
-    setAudioPlayOnce(editing?.audioPlayOnce ?? false);
-    setJawaban(editing?.jawaban ?? [
-      { id: uid("j_"), detail: "", benar: false },
-      { id: uid("j_"), detail: "", benar: false },
-      { id: uid("j_"), detail: "", benar: false },
-      { id: uid("j_"), detail: "", benar: false },
-    ]);
-  }
 
   function setTipeWithDefaults(t: TipeSoal) {
     setTipe(t);

@@ -44,12 +44,12 @@ export async function deleteFile(id: string): Promise<void> {
 }
 
 export function rewriteFileUrls(html: string, urlMap: Record<string, string>): string {
-  return html.replace(/file:\/\/([a-z0-9_]+)/gi, (_match, id) => urlMap[id] ?? "");
+  return html.replace(/file:\/\/([a-z0-9_-]+)/gi, (_match, id) => urlMap[id] ?? "");
 }
 
 export function extractFileIds(html: string): string[] {
   const ids = new Set<string>();
-  const re = /file:\/\/([a-z0-9_]+)/gi;
+  const re = /file:\/\/([a-z0-9_-]+)/gi;
   let match: RegExpExecArray | null;
   while ((match = re.exec(html))) ids.add(match[1]);
   return [...ids];

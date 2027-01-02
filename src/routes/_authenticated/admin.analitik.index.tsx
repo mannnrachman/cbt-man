@@ -1,10 +1,13 @@
 
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { sesiRepo, mataKuliahRepo, semesterRepo, usersRepo, ujianRepo, esaiBelumDinilai } from "@/lib/cbt/repos";
+import { sesiRepo, mataKuliahRepo, usersRepo, ujianRepo, penawaranRepo, configRepo, esaiBelumDinilai, useDataPanel } from "@/lib/cbt/repos";
 import { Card, CardContent } from "@/components/ui/card";
 import { useAuthStore } from "@/lib/cbt/auth-store";
 import { AdminPage, AdminPageHeader } from "@/components/cbt/AdminPage";
 import { visibleUjians } from "@/lib/cbt/access";
+import { ringkasNilai } from "@/lib/cbt/analisis";
+import { pesertaUjian } from "@/lib/cbt/exam-audience";
+import { canAccessAdminPath } from "./admin";
 import { BookOpen, BarChart3, ChevronRight, Activity, Download, Target } from "lucide-react";
 
 
@@ -15,7 +18,9 @@ export const Route = createFileRoute("/_authenticated/admin/analitik/")({
 
 export function AnalitikIndex() {
   const user = useAuthStore((s) => s.user);
+  useDataPanel();
   const ujians = visibleUjians(user);
+  const bolehLaporan = !!user && canAccessAdminPath(user, "/admin/analitik/rekap", configRepo.get());
 
   // High level stats
   const semuaUjian = ujianRepo.all();
@@ -54,7 +59,7 @@ export function AnalitikIndex() {
         }
       />
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
+      {bolehLaporan && <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
         <Link to="/admin/analitik/rekap">
           <div className="bg-card border border-border p-4 rounded-lg flex items-center gap-4 hover:border-primary/50 transition-all group cursor-pointer h-full">
             <div className="h-12 w-12 shrink-0 bg-primary/10 rounded-lg flex items-center justify-center group-hover:bg-primary/20 transition-colors">
@@ -77,7 +82,7 @@ export function AnalitikIndex() {
             </div>
           </div>
         </Link>
-      </div>
+      </div>}
 
       {/* Data List */}
       <div className="rounded-lg border border-border bg-card overflow-hidden">
@@ -99,14 +104,17 @@ export function AnalitikIndex() {
           <div className="flex flex-col divide-y divide-border">
 
             {ujians.map((u) => {
-              const sesiLengkap = semuaSesi.filter((s) => s.ujianId === u.id && s.status === "selesai").length;
+              const sesiUjian = semuaSesi.filter((s) => s.ujianId === u.id);
+              const selesai = sesiUjian.filter((s) => s.status === "selesai");
+              const kelas = u.penawaranId ? penawaranRepo.byId(u.penawaranId) : undefined;
+              // Evaluator tidak menerima daftar anggota kelas; tanpa itu jumlah pesertanya tidak diketahui.
+              const jumlahPeserta = u.penawaranId && !kelas ? null : pesertaUjian(u, peserta, kelas, sesiUjian).length;
               const mk = u.mataKuliahId ? mataKuliahRepo.byId(u.mataKuliahId) : null;
 
-              const skors = semuaSesi.filter(s => s.ujianId === u.id && s.status === "selesai" && s.skorTotal !== undefined && esaiBelumDinilai(s) === 0).map(s => s.skorTotal!);
-              const avg = skors.length > 0 ? Math.round(skors.reduce((a,b)=>a+b, 0) / skors.length) : "-";
+              const avg = ringkasNilai(selesai.filter((s) => s.skorTotal !== undefined && esaiBelumDinilai(s) === 0).map((s) => s.skorTotal!))?.rata ?? "-";
               const maxSkor = u.poinBenar * (u.topicSets || []).reduce((a, b) => a + b.jumlah, 0);
 
-              const progress = peserta.length > 0 ? Math.round((sesiLengkap / peserta.length) * 100) : 0;
+              const progress = jumlahPeserta ? Math.round((selesai.length / jumlahPeserta) * 100) : 0;
 
               return (
                 <Link
@@ -141,15 +149,15 @@ export function AnalitikIndex() {
                     {/* Col 2: Progress */}
                     <div className="hidden sm:flex sm:col-span-3 flex-col justify-center">
                       <div className="flex items-center justify-between text-label font-medium text-muted-foreground mb-1.5 tabular-nums">
-                        <span>{sesiLengkap} / {peserta.length} Selesai</span>
-                        <span className="text-foreground">{progress}%</span>
+                        <span>{selesai.length}{jumlahPeserta !== null && ` / ${jumlahPeserta}`} Selesai</span>
+                        {jumlahPeserta !== null && <span className="text-foreground">{progress}%</span>}
                       </div>
-                      <div className="w-full bg-muted rounded-full h-1.5 overflow-hidden">
+                      {jumlahPeserta !== null && <div className="w-full bg-muted rounded-full h-1.5 overflow-hidden">
                         <div
                           className={`h-full rounded-full transition-all duration-500 ease-out ${progress === 100 ? 'bg-primary' : 'bg-primary'}`}
                           style={{ width: `${progress}%` }}
                         />
-                      </div>
+                      </div>}
                     </div>
 
                     {/* Col 3: Average */}

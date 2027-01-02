@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
-import { hydrateRepos, invalidateReposCache, mataKuliahRepo, penawaranRepo, semesterRepo, usersRepo } from "@/lib/cbt/repos";
+import { hydrateRepos, invalidateReposCache, mataKuliahRepo, penawaranRepo, semesterRepo, usersRepo, useDataPanel } from "@/lib/cbt/repos";
 import { mutatePenawaranMataKuliahServer } from "@/lib/server/akademik/functions";
 import { uid } from "@/lib/cbt/storage";
 import type { PenawaranMataKuliah } from "@/lib/cbt/types";
@@ -21,36 +21,38 @@ export const Route = createFileRoute("/_authenticated/admin/akademik/kelas-mata-
 
 function KelasMataKuliahPage() {
   const { confirm, dialog } = useConfirmDialog();
-  const [items, setItems] = useState<PenawaranMataKuliah[]>(penawaranRepo.all());
+  useDataPanel();
+  const items = penawaranRepo.all();
   const mataKuliah = mataKuliahRepo.all();
   const semester = semesterRepo.all();
   const mahasiswa = usersRepo.all().filter((user) => user.role === "mahasiswa" && user.aktif);
   const [open, setOpen] = useState(false);
+  const [dilihat, setDilihat] = useState<PenawaranMataKuliah>();
   const [form, setForm] = useState<PenawaranMataKuliah>({ id: "", mataKuliahId: "", semesterId: undefined, kodeKelas: "", pengampuIds: [], pesertaIds: [], createdAt: 0 });
 
   function add() {
+    setDilihat(undefined);
     setForm({ id: uid("po_"), mataKuliahId: mataKuliah[0]?.id ?? "", semesterId: semester[0]?.id, kodeKelas: "", pengampuIds: [], pesertaIds: [], createdAt: Date.now() });
     setOpen(true);
   }
 
   function edit(item: PenawaranMataKuliah) {
+    setDilihat(item);
     setForm({ ...item, pengampuIds: [...item.pengampuIds], pesertaIds: [...item.pesertaIds] });
     setOpen(true);
   }
 
   async function save() {
     if (!form.mataKuliahId) return toast.error("Mata kuliah wajib dipilih.");
-    const existing = penawaranRepo.byId(form.id);
     const result = await mutatePenawaranMataKuliahServer({ data: { action: "upsert", payload: form } });
     if (!result.ok) return toast.error(result.error);
     // Keanggotaan disimpan terhadap daftar yang dilihat admin, jadi lakukan sebelum cache disegarkan.
-    if (existing) {
-      const membership = await penawaranRepo.updateMembership({ ...existing, pengampuIds: form.pengampuIds, pesertaIds: form.pesertaIds });
+    if (dilihat) {
+      const membership = await penawaranRepo.updateMembership({ ...dilihat, pengampuIds: form.pengampuIds, pesertaIds: form.pesertaIds }, dilihat);
       if (!membership.ok) return;
     }
     invalidateReposCache();
-    await hydrateRepos();
-    setItems(penawaranRepo.all());
+    await hydrateRepos().catch(() => undefined);
     setOpen(false);
     toast.success("Kelas mata kuliah disimpan.");
   }
@@ -60,8 +62,7 @@ function KelasMataKuliahPage() {
     const result = await mutatePenawaranMataKuliahServer({ data: { action: "remove", payload: { id } } });
     if (!result.ok) return toast.error(result.error);
     invalidateReposCache();
-    await hydrateRepos();
-    setItems(penawaranRepo.all());
+    await hydrateRepos().catch(() => undefined);
   }
 
   const toggle = (key: "pengampuIds" | "pesertaIds", id: string, checked: boolean) => {

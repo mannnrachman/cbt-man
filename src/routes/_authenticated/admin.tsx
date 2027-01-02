@@ -8,7 +8,7 @@ import {
   useRouterState,
   type ErrorComponentProps,
 } from "@tanstack/react-router";
-import { configRepo, hydrateRepos, useLoadFailed } from "@/lib/cbt/repos";
+import { configRepo, hydrateRepos, segarkanDataStaf, useDataPanel, useLoadFailed } from "@/lib/cbt/repos";
 import { GagalMuat } from "@/components/cbt/MuatData";
 import { useAuthStore } from "@/lib/cbt/auth-store";
 import { type AppConfig, type NavKey, type Role } from "@/lib/cbt/types";
@@ -38,6 +38,10 @@ import {
   BookOpenCheck,
   ChevronDown,
   ScrollText,
+  ClipboardList,
+  FileSpreadsheet,
+  Target,
+  RefreshCw,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -49,9 +53,9 @@ const ADMIN_ROUTE_RULES = {
   modul: { key: "modul", adminOnly: false, paths: ["/admin/modul", "/admin/topik"] },
   files: { key: "files", adminOnly: false, paths: ["/admin/files"] },
   ujian: { key: "ujian", adminOnly: false, paths: ["/admin/ujian"] },
-  hasil: { key: "hasil", adminOnly: false, paths: ["/admin/hasil"] },
+  hasil: { key: "hasil", adminOnly: false, paths: ["/admin/analitik"] },
   evaluasi: { key: "evaluasi", adminOnly: false, paths: ["/admin/evaluasi"] },
-  laporan: { key: "laporan", adminOnly: false, paths: ["/admin/laporan"] },
+  laporan: { key: "laporan", adminOnly: false, paths: ["/admin/analitik/rekap", "/admin/analitik/analisis"] },
   leaderboard: { key: "leaderboard", adminOnly: false, paths: ["/admin/leaderboard"] },
   pengaturan: { key: "pengaturan", adminOnly: true, paths: ["/admin/pengaturan"] },
   tools: { key: "tools", adminOnly: true, paths: ["/admin/tools"] },
@@ -118,6 +122,9 @@ const navGroups: NavGroup[] = [
     label: "Hasil & Pelaporan",
     icon: BarChart3,
     items: [
+      { to: "/admin/analitik", label: "Hasil Ujian", icon: ClipboardList },
+      { to: "/admin/analitik/rekap", label: "Rekap Nilai", icon: FileSpreadsheet },
+      { to: "/admin/analitik/analisis", label: "Analisis Butir Soal", icon: Target },
       { to: "/admin/evaluasi", label: "Evaluasi Essay", icon: PenLine },
       { to: "/admin/leaderboard", label: "Leaderboard", icon: Trophy },
     ],
@@ -226,10 +233,19 @@ function SidebarLink({ item, isActive, sidebarCollapsed }: { item: NavItem; isAc
   );
 }
 
+let halamanTerakhir: string | undefined;
+
 export const Route = createFileRoute("/_authenticated/admin")({
   beforeLoad: async ({ context, location }) => {
     const user = (context as { user: RouteUser }).user;
     if (user.role === "mahasiswa") throw redirect({ to: "/peserta" });
+
+    // Hanya saat pindah halaman: layar pantau menjalankan ulang beforeLoad tiap 15 detik. Halaman tidak
+    // menunggu server yang lambat; datanya menyusul lewat useDataPanel.
+    if (halamanTerakhir !== undefined && halamanTerakhir !== location.pathname) {
+      await Promise.race([segarkanDataStaf(), new Promise((lanjut) => setTimeout(lanjut, 3_000))]);
+    }
+    halamanTerakhir = location.pathname;
 
     // Kegagalan diteruskan ke AdminLoadError: panel tanpa data terlihat seperti datanya hilang.
     await hydrateRepos();
@@ -268,12 +284,15 @@ function AdminLayout() {
   const logout = useAuthStore((s) => s.logout);
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const loadFailed = useLoadFailed();
+  const router = useRouter();
+  useDataPanel();
   const cfg = configRepo.get();
   const appName = cfg.appName;
 
   const [theme, setTheme] = useState("light");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [menyegarkan, setMenyegarkan] = useState(false);
   const visibleNavGroups = React.useMemo(
     () =>
       navGroups
@@ -321,6 +340,30 @@ function AdminLayout() {
     if (next === "dark") document.documentElement.classList.add("dark");
     else document.documentElement.classList.remove("dark");
   };
+
+  // Halaman yang lama ditinggal terbuka diperbarui saat staf kembali melihatnya.
+  useEffect(() => {
+    const kembali = () => {
+      if (document.visibilityState === "visible") void segarkanDataStaf();
+    };
+    window.addEventListener("focus", kembali);
+    document.addEventListener("visibilitychange", kembali);
+    return () => {
+      window.removeEventListener("focus", kembali);
+      document.removeEventListener("visibilitychange", kembali);
+    };
+  }, []);
+
+  async function perbaruiData() {
+    setMenyegarkan(true);
+    try {
+      await segarkanDataStaf(true);
+      // Untuk halaman yang mengambil datanya sendiri, misalnya daftar pengguna.
+      await router.invalidate();
+    } finally {
+      setMenyegarkan(false);
+    }
+  }
 
   useEffect(() => {
     setOpenGroupId(activeGroupId(pathname, visibleNavGroups));
@@ -488,6 +531,16 @@ function AdminLayout() {
               <Button
                 variant="outline"
                 size="icon"
+                onClick={perbaruiData}
+                disabled={menyegarkan}
+                title="Perbarui data"
+                aria-label="Perbarui data"
+              >
+                <RefreshCw aria-hidden="true" className={cn("h-4 w-4", menyegarkan && "animate-spin")} />
+              </Button>
+              <Button
+                variant="outline"
+                size="icon"
                 onClick={toggleTheme}
                 title="Ganti tema"
                 aria-label="Ganti tema"
@@ -512,7 +565,7 @@ function AdminLayout() {
             {loadFailed && (
               <div role="alert" className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-destructive/30 bg-destructive/10 p-4 text-sm font-medium text-destructive">
                 Data terbaru gagal dimuat. Yang tampil bisa berbeda dari data di server.
-                <Button variant="outline" size="sm" onClick={() => window.location.reload()}>Muat ulang</Button>
+                <Button variant="outline" size="sm" disabled={menyegarkan} onClick={perbaruiData}>Coba lagi</Button>
               </div>
             )}
             <Outlet />

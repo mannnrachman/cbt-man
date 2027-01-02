@@ -4,6 +4,8 @@ import { getUsersList, patchUserTopikAccessServer } from "@/lib/server/users/fun
 import { getModulsList, getTopiksList } from "@/lib/server/modul/functions";
 import { getFullConfigServer, setRoleAccessServer } from "@/lib/server/config/functions";
 import { NAV_KEYS, type NavKey, type User } from "@/lib/cbt/types";
+import { ROLE_LABEL } from "@/lib/cbt/roles";
+import { tandaiDataUsang } from "@/lib/cbt/repos";
 import { Card, CardContent } from "@/components/ui/card";
 import { AdminPage, AdminPageHeader } from "@/components/cbt/AdminPage";
 import { Button } from "@/components/ui/button";
@@ -44,7 +46,6 @@ export const Route = createFileRoute("/_authenticated/admin/users/roles")({
 });
 
 const OPERATOR_ROLES = ["admin_prodi", "evaluator"] as const;
-const ROLE_LABEL = { admin_prodi: "Admin Jurusan", evaluator: "Evaluator" };
 
 function RolesPage() {
   const { allUsers, moduls, topiks, config } = Route.useLoaderData();
@@ -66,6 +67,7 @@ function RolesPage() {
       setAccess(!allowed);
       return;
     }
+    tandaiDataUsang();
     await router.invalidate();
   }
 
@@ -78,6 +80,7 @@ function RolesPage() {
       return;
     }
     toast.success("Hak akses topik diperbarui");
+    tandaiDataUsang();
     await router.invalidate();
   }
 

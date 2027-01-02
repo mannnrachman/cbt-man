@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { ujianRepo, sesiRepo } from "@/lib/cbt/repos";
+import { ujianRepo, sesiRepo, useDataPanel } from "@/lib/cbt/repos";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Trophy, ChevronRight } from "lucide-react";
 import { AdminPage, AdminPageHeader } from "@/components/cbt/AdminPage";
@@ -9,6 +9,7 @@ export const Route = createFileRoute("/_authenticated/admin/leaderboard/")({
 });
 
 function LeaderboardIndex() {
+  useDataPanel();
   const ujian = ujianRepo.all();
   const sesi = sesiRepo.all();
 

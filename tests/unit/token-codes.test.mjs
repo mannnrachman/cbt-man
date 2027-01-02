@@ -27,7 +27,7 @@ import { test } from "node:test";
 import { randomBytes } from "node:crypto";
 
 const TOKEN_CHARSET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // 31 chars, no 0/O/1/I/L
-const DEFAULT_TOKEN_LENGTH = 12;
+const DEFAULT_TOKEN_LENGTH = 6;
 
 function generateTokenCode(length = DEFAULT_TOKEN_LENGTH) {
   const bytes = randomBytes(length);
@@ -51,10 +51,10 @@ function isValidTokenCode(code) {
 // Charset / length
 // ---------------------------------------------------------------------------
 
-test("generateTokenCode produces a 12-char code by default", () => {
+test("generateTokenCode produces a 6-char code by default", () => {
   for (let i = 0; i < 50; i++) {
     const code = generateTokenCode();
-    assert.equal(code.length, 12);
+    assert.equal(code.length, 6);
   }
 });
 
@@ -108,10 +108,10 @@ test("isValidTokenCode accepts a code containing all 31 charset chars", () => {
 // ---------------------------------------------------------------------------
 
 test("generateTokenCode produces 1000 unique codes in 1000 draws", () => {
-  // 12-char × 31-symbol code ≈ 59 bits. 1k samples should be all unique.
+  // A random 6-char code may rarely repeat, and the server retries those; 12 chars ≈ 59 bits should not.
   const codes = new Set();
   for (let i = 0; i < 1000; i++) {
-    codes.add(generateTokenCode());
+    codes.add(generateTokenCode(12));
   }
   assert.equal(codes.size, 1000, "expected 1000 unique codes from 1000 draws");
 });

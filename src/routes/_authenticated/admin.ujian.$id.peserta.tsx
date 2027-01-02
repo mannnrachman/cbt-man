@@ -1,6 +1,7 @@
 import { createFileRoute, Link, useParams } from "@tanstack/react-router";
-import { ujianRepo, usersRepo, unitAkademikRepo, penawaranRepo, sesiRepo, deleteAllExamSessions, esaiBelumDinilai, waktuKhususPeserta } from "@/lib/cbt/repos";
+import { ujianRepo, usersRepo, unitAkademikRepo, penawaranRepo, sesiRepo, deleteAllExamSessions, esaiBelumDinilai, waktuKhususPeserta, useDataPanel } from "@/lib/cbt/repos";
 import { statusNilai } from "@/lib/cbt/scoring";
+import { pesertaUjian } from "@/lib/cbt/exam-audience";
 import { labelWaktuKhusus } from "@/lib/cbt/time";
 import { isExamManagerRole } from "@/lib/cbt/roles";
 import { useAuthStore } from "@/lib/cbt/auth-store";
@@ -31,26 +32,16 @@ function PesertaUjian() {
   const [dipilih, setDipilih] = useState<ReadonlySet<string>>(new Set());
   const [waktuOpen, setWaktuOpen] = useState(false);
   const role = useAuthStore((s) => s.user?.role);
-  const [sesis, setSesis] = useState(() => sesiRepo.all().filter((s) => s.ujianId === id));
-
-  function refresh() {
-    setSesis(sesiRepo.all().filter((s) => s.ujianId === id));
-  }
+  useDataPanel();
+  const sesis = sesiRepo.all().filter((s) => s.ujianId === id);
 
   if (!ujian) return <AdminPage><p className="text-sm text-muted-foreground">Ujian tidak ditemukan.</p></AdminPage>;
   const users = usersRepo.all();
   const units = unitAkademikRepo.all();
   const unitYangIkut = units.filter((u) => ujian.groupIds.includes(u.id));
   const offering = ujian.penawaranId ? penawaranRepo.byId(ujian.penawaranId) : undefined;
-  const sessionUserIds = new Set(sesis.map((s) => s.pesertaId));
 
-  const peserta = users.filter((u) => {
-    if (u.role !== "mahasiswa") return false;
-    const enrolled =
-      sessionUserIds.has(u.id) ||
-      (offering?.pesertaIds.includes(u.id) ?? false) ||
-      (u.unitId && ujian.groupIds.includes(u.unitId));
-    if (!enrolled) return false;
+  const peserta = pesertaUjian(ujian, users, offering, sesis).filter((u) => {
     if (selectedUnit !== "all" && u.unitId !== selectedUnit) return false;
     if (search.trim()) {
       const q = search.toLowerCase();
@@ -84,7 +75,6 @@ function PesertaUjian() {
         toast.error(res.error || "Gagal menghapus sesi");
         return;
       }
-      refresh();
       toast.success("Sesi peserta berhasil dihapus. Peserta dapat ujian ulang.");
     } catch {
       toast.error("Gagal menghapus sesi. Coba lagi.");
@@ -102,7 +92,6 @@ function PesertaUjian() {
         toast.error(res.error || "Gagal menghapus semua sesi");
         return;
       }
-      refresh();
       toast.success("Semua sesi peserta berhasil dihapus");
     } catch {
       toast.error("Gagal menghapus semua sesi. Coba lagi.");
@@ -301,7 +290,6 @@ function PesertaUjian() {
         onSelesai={() => {
           setWaktuOpen(false);
           setDipilih(new Set());
-          refresh();
         }}
       />
 

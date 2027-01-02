@@ -4,6 +4,7 @@ import { prisma } from "../db/prisma";
 import { deleteSessionsForUser } from "../db/session";
 import { requireCaller, requireAdminResult, seedIfNeeded } from "../db/auth";
 import { hashPassword } from "@/lib/cbt/hash";
+import { pesanGalat } from "../db/galat";
 import { stringifyJson, parseJson } from "../db/json";
 import { publicUser, upsertUserSchema } from "../repos/mappers";
 import type { Role, User, PublicUser } from "@/lib/cbt/types";
@@ -19,8 +20,7 @@ function userError(error: unknown): { ok: false; error: string } {
 	if (error instanceof UserRuleError) return { ok: false, error: error.message };
 	if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002")
 		return { ok: false, error: "Username sudah dipakai akun lain." };
-	console.error("Failed to change user", error);
-	return { ok: false, error: "Gagal menyimpan perubahan pengguna. Muat ulang lalu coba lagi." };
+	return { ok: false, error: pesanGalat("users", error, "Gagal menyimpan perubahan pengguna. Muat ulang lalu coba lagi.") };
 }
 
 /** Satu akun tidak boleh berpindah antara peserta dan staf, misalnya lewat impor Excel peserta. */
@@ -191,7 +191,7 @@ export const patchUserTopikAccessServer = createServerFn({ method: "POST" })
 					where: { id: data.userId },
 					select: { allowedTopikIds: true },
 				});
-				if (!user) throw new Error("Pengguna tidak ditemukan");
+				if (!user) throw new UserRuleError("Pengguna tidak ditemukan");
 
 				const allIds = (await tx.topik.findMany({ select: { id: true } })).map((topik) => topik.id);
 				const allowed = new Set(parseJson<string[]>(user.allowedTopikIds, []));
@@ -202,7 +202,7 @@ export const patchUserTopikAccessServer = createServerFn({ method: "POST" })
 				}
 
 				if (next.size === 0) {
-					throw new Error("Akses tidak boleh kosong; hapus pengguna atau nonaktifkan akun bila perlu");
+					throw new UserRuleError("Akses tidak boleh kosong; hapus pengguna atau nonaktifkan akun bila perlu");
 				}
 				await tx.user.update({
 					where: { id: data.userId },
@@ -211,7 +211,7 @@ export const patchUserTopikAccessServer = createServerFn({ method: "POST" })
 			});
 			return { ok: true as const };
 		} catch (err) {
-			return { ok: false as const, error: err instanceof Error ? err.message : String(err) };
+			return userError(err);
 		}
 	});
 

@@ -3,6 +3,8 @@ import { uid } from "@/lib/server/db/id.server";
 import { z } from "zod";
 
 
+import { requireAuditLog } from "@/lib/server/db/audit";
+import { DataError } from "@/lib/server/db/galat";
 import { prisma } from "@/lib/server/db/prisma";
 import { parseJson } from "@/lib/server/db/json";
 import { readSessionToken, validateSession } from "@/lib/server/db/session";
@@ -14,6 +16,8 @@ import {
 import type { NavKey, Role, Soal } from "@/lib/cbt/types";
 import { isOperatorRole } from "@/lib/cbt/roles";
 import { BackupFormatError, FileBackupSchema, type FileBackup } from "@/lib/cbt/backup-format";
+import { ukuranFile } from "@/lib/cbt/batas";
+import { jenisFile } from "@/lib/cbt/jenis-file";
 import { safeFileExtension } from "@/lib/cbt/file-extension";
 import { parseRoleAccess, type UserRow } from "@/lib/server/repos/mappers";
 import { releasedExamIds } from "@/lib/server/repos/snapshot";
@@ -21,6 +25,12 @@ import { releasedExamIds } from "@/lib/server/repos/snapshot";
 const uploadsDir = ["data", "uploads"] as const;
 /** Decoded payload cap for `uploadStoredFile` only. Restore/import of existing backups is not gated. */
 const MAX_STORED_FILE_BYTES = 10 * 1024 * 1024;
+const MB = 1024 * 1024;
+/** Database berada di disk yang sama, jadi ruang ini tidak pernah diisi unggahan. */
+const CADANGAN_DISK = 1024 * MB;
+const PERINGATAN_SISA = 512 * MB;
+/** Disk yang lambat tidak boleh membatalkan penyimpanan berkas besar. */
+const FILE_TRANSACTION = { maxWait: 10_000, timeout: 30_000 };
 type StoredFileRecord = {
   id: string;
   name: string;
@@ -164,6 +174,19 @@ async function listMetas(): Promise<StoredFileRecord[]> {
     .sort((a, b) => b.createdAt - a.createdAt);
 }
 
+const batasTotal = () => (Number(process.env.UPLOAD_MAX_TOTAL_MB) || 5120) * MB;
+
+/** `sisa` mengikuti yang habis lebih dulu: batas total unggahan atau ruang disk. */
+async function hitungPenyimpanan() {
+  const [metas, { statfs }, baseDir] = await Promise.all([listMetas(), fsApi(), resolveUploadsDir()]);
+  const terpakai = metas.reduce((total, meta) => total + meta.size, 0);
+  const batas = batasTotal();
+  const disk = await statfs(baseDir).catch(() => null);
+  const sisaDisk = disk?.blocks ? disk.bavail * disk.bsize - CADANGAN_DISK : Infinity;
+  const sisa = Math.max(0, Math.min(batas - terpakai, sisaDisk));
+  return { terpakai, batas, sisa, hampirPenuh: sisa < PERINGATAN_SISA };
+}
+
 async function requireCaller() {
   return validateSession(readSessionToken());
 }
@@ -197,7 +220,7 @@ async function requireAdmin() {
 // Mirrors the client `extractFileIds` pattern in src/lib/cbt/files.ts.
 function extractFileIds(html: string): string[] {
   const ids: string[] = [];
-  const re = /file:\/\/([a-z0-9_]+)/gi;
+  const re = /file:\/\/([a-z0-9_-]+)/gi;
   let match: RegExpExecArray | null;
   while ((match = re.exec(html))) ids.push(match[1]);
   return ids;
@@ -338,11 +361,17 @@ async function operatorCanAccessFile(
 
 export const listStoredFiles = createServerFn({ method: "GET" }).handler(async () => {
   const auth = await requireFileManagerAccess();
-  if (!auth.ok) throw new Error(auth.error);
+  if (!auth.ok) throw new DataError(auth.error);
   const files = await withFileReadLock(() => listMetas());
   return auth.caller.role === "super_admin"
     ? files
     : files.filter((file) => file.jurusanId === auth.caller.unitId);
+});
+
+export const getPenyimpananServer = createServerFn({ method: "GET" }).handler(async () => {
+  const auth = await requireFileManagerAccess();
+  if (!auth.ok) throw new DataError(auth.error);
+  return hitungPenyimpanan();
 });
 
 export const uploadStoredFile = createServerFn({ method: "POST" })
@@ -357,7 +386,12 @@ export const uploadStoredFile = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     const auth = await requireFileManagerAccess();
-    if (!auth.ok) throw new Error(auth.error);
+    if (!auth.ok) throw new DataError(auth.error);
+
+    const mime = jenisFile(data.mime, data.name);
+    if (!mime) {
+      throw new DataError("Jenis file tidak didukung. Gunakan gambar PNG, JPG, GIF, WebP, atau SVG, atau audio MP3, WAV, OGG, atau M4A");
+    }
 
     let jurusanId = auth.caller.role === "super_admin" ? data.jurusanId : auth.caller.unitId ?? undefined;
     if (data.bucketId) {
@@ -365,9 +399,9 @@ export const uploadStoredFile = createServerFn({ method: "POST" })
         where: { id: data.bucketId },
         select: { id: true, tipe: true, parentId: true },
       });
-      if (!bucket || bucket.tipe !== "kategori_bebas") throw new Error("Bucket penyimpanan tidak ditemukan");
+      if (!bucket || bucket.tipe !== "kategori_bebas") throw new DataError("Bucket penyimpanan tidak ditemukan");
       if (auth.caller.role !== "super_admin" && bucket.parentId !== auth.caller.unitId) {
-        throw new Error("Bucket penyimpanan bukan milik jurusan Anda");
+        throw new DataError("Bucket penyimpanan bukan milik jurusan Anda");
       }
       jurusanId = bucket.parentId ?? undefined;
     }
@@ -377,15 +411,19 @@ export const uploadStoredFile = createServerFn({ method: "POST" })
       const [{ extname }, { writeFile }] = await Promise.all([pathApi(), fsApi()]);
       const id = uid("f_");
       const extension = extname(data.name);
-      if (extension.toLowerCase() === ".json") throw new Error("Ekstensi .json dicadangkan untuk metadata file");
+      if (extension.toLowerCase() === ".json") throw new DataError("Ekstensi .json dicadangkan untuk metadata file");
       const buffer = Buffer.from(data.dataBase64, "base64");
       if (buffer.byteLength > MAX_STORED_FILE_BYTES) {
-        throw new Error("Ukuran file melebihi batas 10 MB");
+        throw new DataError("Ukuran file melebihi batas 10 MB");
+      }
+      const { sisa } = await hitungPenyimpanan();
+      if (buffer.byteLength > sisa) {
+        throw new DataError(`Ruang unggahan tersisa ${ukuranFile(sisa)}. Hapus file yang tidak terpakai atau hubungi Super Admin`);
       }
       const meta: StoredFileRecord = {
         id,
         name: data.name,
-        mime: data.mime,
+        mime,
         size: buffer.byteLength,
         createdAt: Date.now(),
         extension: safeFileExtension(extension),
@@ -420,17 +458,17 @@ export const getStoredFileUrl = createServerFn({ method: "GET" })
   .validator(z.object({ id: z.string().min(1) }))
   .handler(async ({ data }) => {
     const caller = await requireCaller();
-    if (!caller) throw new Error("Forbidden");
+    if (!caller) throw new DataError("Forbidden");
 
     const meta = await readMeta(data.id);
     if (!meta) return null;
 
     if (isOperatorRole(caller.role)) {
-      if (!(await operatorCanAccessFile(caller, data.id, meta))) throw new Error("Forbidden");
+      if (!(await operatorCanAccessFile(caller, data.id, meta))) throw new DataError("Forbidden");
     } else if (caller.role === "mahasiswa") {
-      if (!(await pesertaCanAccessFile(caller, data.id))) throw new Error("Forbidden");
+      if (!(await pesertaCanAccessFile(caller, data.id))) throw new DataError("Forbidden");
     } else if (caller.role !== "super_admin") {
-      throw new Error("Forbidden");
+      throw new DataError("Forbidden");
     }
 
     return withFileReadLock(async () => {

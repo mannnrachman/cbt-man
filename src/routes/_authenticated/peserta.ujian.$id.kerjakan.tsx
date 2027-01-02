@@ -14,6 +14,7 @@ import {
 import { reportExamViolation } from "@/lib/server/sesi/functions";
 import type { SesiUjian, Ujian } from "@/lib/cbt/types";
 import { cn } from "@/lib/utils";
+import { angka, MAKS_KARAKTER_ESAI } from "@/lib/cbt/batas";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { LayoutGrid, X, ChevronLeft, ChevronRight, Flag, CheckCircle2, Type, Clock, Calculator, FileText } from "lucide-react";
@@ -688,6 +689,7 @@ function RouteComponent() {
                         rows={10}
                         aria-label={`Jawaban esai soal nomor ${idx + 1}`}
                         value={currentJawaban.jawabanEssay ?? ""}
+                        maxLength={MAKS_KARAKTER_ESAI}
                         onChange={(e) => updateJawaban({ jawabanEssay: e.target.value })}
                         placeholder="Ketik jawaban esai Anda secara lengkap dan jelas di sini..."
                         className={cn(
@@ -702,6 +704,10 @@ function RouteComponent() {
                         </span>
                       </div>
                     </div>
+                    <p role="status" className="text-ui font-medium text-warn">
+                      {(currentJawaban.jawabanEssay ?? "").length >= MAKS_KARAKTER_ESAI &&
+                        `Batas ${angka(MAKS_KARAKTER_ESAI)} karakter tercapai. Teks selebihnya tidak ikut masuk.`}
+                    </p>
                   </div>
                 ) : (
                   optOrder.map((oid, i) => {

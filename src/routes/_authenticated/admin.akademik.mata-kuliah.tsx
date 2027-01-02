@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
-import { mataKuliahRepo, unitAkademikRepo, semesterRepo, tahunAkademikRepo } from "@/lib/cbt/repos";
+import { mataKuliahRepo, unitAkademikRepo, semesterRepo, tahunAkademikRepo, useDataPanel } from "@/lib/cbt/repos";
 import { mutateMataKuliahServer } from "@/lib/server/akademik/functions";
 import { uid } from "@/lib/cbt/storage";
 import type { MataKuliah } from "@/lib/cbt/types";
@@ -42,7 +42,8 @@ export const Route = createFileRoute("/_authenticated/admin/akademik/mata-kuliah
 
 function MataKuliahPage() {
   const { confirm, dialog } = useConfirmDialog();
-  const [items, setItems] = useState<MataKuliah[]>(mataKuliahRepo.all());
+  useDataPanel();
+  const items = mataKuliahRepo.all();
   const [search, setSearch] = useState("");
   const unitList = unitAkademikRepo.all();
   const semesterList = semesterRepo.all();
@@ -86,7 +87,6 @@ function MataKuliahPage() {
       return;
     }
     mataKuliahRepo.forget(id);
-    setItems(mataKuliahRepo.all());
     toast.success("Mata Kuliah dihapus");
   }
 
@@ -117,7 +117,6 @@ function MataKuliahPage() {
       return;
     }
     mataKuliahRepo.upsert(payload);
-    setItems(mataKuliahRepo.all());
     toast.success("Mata Kuliah disimpan");
     setOpen(false);
   }

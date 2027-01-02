@@ -70,6 +70,7 @@ test("restore and reset roll back when their completion audit fails", async () =
       zod: { z },
       "../db/prisma": { prisma },
       "../db/auth": { requireAdminResult: async () => ({ ok: true }), requireCaller: async () => ({ id: "admin", role: "super_admin" }) },
+      "../db/galat": {},
       "../db/audit": { async writeAuditLog(entry, db) {
         if (JSON.parse(entry.details).phase === "attempt") return { ok: true };
         assert.equal(db, tx);
@@ -142,6 +143,8 @@ test("file read locks can overlap while writes stay exclusive", async () => {
   const { withFileReadLock, withFileOperationLock } = load("../../src/lib/server/files/functions.ts", {
     "@tanstack/react-start": { createServerFn: () => ({ validator() { return this; }, handler: (fn) => fn }) },
     "@/lib/server/db/id.server": { uid: () => "f_test" },
+    "@/lib/server/db/audit": {},
+    "@/lib/server/db/galat": {},
     zod: { z },
     "@/lib/server/db/prisma": { prisma: {} },
     "@/lib/server/db/json": { parseJson: JSON.parse },
@@ -150,6 +153,9 @@ test("file read locks can overlap while writes stay exclusive", async () => {
     "@/lib/cbt/roles": {},
     "@/lib/cbt/backup-format": {},
     "@/lib/cbt/file-extension": {},
+    "@/lib/cbt/batas": {},
+    "@/lib/cbt/jenis-file": {},
+    "@/lib/cbt/session-policy": {},
     "@/lib/server/repos/mappers": {},
     "@/lib/server/repos/snapshot": {},
   });

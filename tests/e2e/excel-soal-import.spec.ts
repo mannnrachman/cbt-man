@@ -6,6 +6,8 @@ import { expect, test, type Page } from "@playwright/test";
 import * as XLSX from "xlsx";
 // @ts-expect-error -- helper is an untyped .mjs module shared with plain Node scripts
 import { createSqliteAdapter } from "../../src/lib/server/db/sqlite-adapter.mjs";
+// @ts-expect-error -- helper is an untyped .mjs module shared with plain Node scripts
+import { docx } from "../helpers/docx.mjs";
 
 const prisma = new PrismaClient({
   adapter: createSqliteAdapter(
@@ -173,7 +175,7 @@ test("a broken workbook clears the previous preview and shows a controlled error
   expect(errors).toEqual([]);
 });
 
-test("a failed save stops the import and retry saves only the remaining rows", async ({ page }) => {
+test("a failed save stores nothing, and retry saves every row exactly once", async ({ page }) => {
   await upload(page, [
     { Soal: "Tersimpan pertama", "Tipe Soal": "Essay" },
     { Soal: "Gagal sementara", "Tipe Soal": "Essay" },
@@ -191,12 +193,12 @@ test("a failed save stops the import and retry saves only the remaining rows", a
   await expect(
     page.getByText("Gagal menyimpan soal ke server. Silakan coba lagi.", { exact: true }),
   ).toBeVisible();
-  await expect(page.getByRole("button", { name: "Simpan Soal Valid (2)" })).toBeEnabled();
-  expect(await prisma.soal.count({ where: { topik: { modulId } } })).toBe(1);
+  await expect(page.getByRole("button", { name: "Simpan Soal Valid (3)" })).toBeEnabled();
+  expect(await prisma.soal.count({ where: { topik: { modulId } } })).toBe(0);
   await page.unrouteAll({ behavior: "wait" });
-  await page.getByRole("button", { name: "Simpan Soal Valid (2)" }).click();
+  await page.getByRole("button", { name: "Simpan Soal Valid (3)" }).click();
   await expect(
-    page.getByText("2 soal berhasil disimpan ke bank soal", { exact: true }),
+    page.getByText("3 soal berhasil disimpan ke bank soal", { exact: true }),
   ).toBeVisible();
   expect(await prisma.soal.count({ where: { topik: { modulId } } })).toBe(3);
 });
@@ -269,6 +271,9 @@ test("the downloaded xlsx template and a legacy xls workbook both save four ques
   await page.getByRole("button", { name: "Simpan Soal Valid (4)" }).click();
   await expect(page.getByRole("row")).toHaveCount(0);
   expect(await prisma.soal.count({ where: { topik: { modulId } } })).toBe(4);
+  // Soal yang sama tidak masuk dua kali ke satu topik, jadi format lama diuji di topik lain.
+  await page.getByRole("combobox").nth(1).click();
+  await page.getByRole("option", { name: "Topik tujuan", exact: true }).click();
   const legacyBook = XLSX.write(XLSX.read(template), { bookType: "biff8", type: "buffer" });
   await page.locator('input[accept=".xlsx,.xls"]').setInputFiles({
     name: "template-legacy.xls",
@@ -278,4 +283,87 @@ test("the downloaded xlsx template and a legacy xls workbook both save four ques
   await page.getByRole("button", { name: "Simpan Soal Valid (4)" }).click();
   await expect(page.getByRole("row")).toHaveCount(0);
   expect(await prisma.soal.count({ where: { topik: { modulId } } })).toBe(8);
+});
+
+test("fixing the file and importing it again adds only the questions that were missing", async ({ page }) => {
+  const baik = { Soal: "Sudah benar", "Opsi A": "Ya", "Opsi B": "Tidak", "Kunci Jawaban": "A" };
+  const rusak = { Soal: "Kunci salah", "Opsi A": "Ya", "Opsi B": "Tidak", "Kunci Jawaban": "E", Bobot: "5" };
+  await upload(page, [rusak, baik]);
+  await expect(page.getByText("Kolom ini tidak dikenali, jadi isinya tidak ikut diimpor: Bobot.")).toBeVisible();
+  const barisRusak = page.getByRole("row").filter({ hasText: "Kunci salah" });
+  await expect(barisRusak.getByRole("cell").first()).toHaveText("2");
+  await page.getByRole("button", { name: "Simpan Soal Valid (1)" }).click();
+  await expect(page.getByText("1 soal berhasil disimpan ke bank soal", { exact: true })).toBeVisible();
+  await expect(barisRusak).toContainText("Kunci jawaban tidak cocok");
+
+  await upload(page, [{ ...rusak, "Kunci Jawaban": "B" }, baik]);
+  await expect(page.getByRole("row").filter({ hasText: "Sudah benar" })).toContainText("Sudah ada di topik ini");
+  await page.getByRole("button", { name: "Simpan Soal Valid (1)" }).click();
+  await expect.poll(() => prisma.soal.count({ where: { topik: { modulId } } })).toBe(2);
+});
+
+test("success is only announced once every question is stored", async ({ page }) => {
+  await upload(page, Array.from({ length: 100 }, (_, i) => ({ Soal: `Soal ke-${i}`, "Tipe Soal": "Essay" })));
+  await page.getByRole("button", { name: "Simpan Soal Valid (100)" }).click();
+  await expect(page.getByText("100 soal berhasil disimpan ke bank soal", { exact: true })).toBeVisible();
+  expect(await prisma.soal.count({ where: { topik: { modulId } } })).toBe(100);
+});
+
+test("a Word document shows its problems per question and stores the rest with their keys", async ({ page }) => {
+  await page.goto("/admin/modul/import-word");
+  await page.getByRole("combobox").first().click();
+  await page.getByRole("option", { name: modulId, exact: true }).click();
+  await page.locator('input[accept=".docx"]').setInputFiles({
+    name: "soal.docx",
+    mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    buffer: docx([
+      "1. Ibu kota Indonesia?", "A. Bandung", "B. Jakarta", "Jawaban: B", "",
+      "2. Tanpa kunci?", "A. Ya", "B. Tidak", "", { teks: "3. Jelaskan rumus berikut.", rumus: true },
+    ]),
+  });
+  await expect(page.getByText("3 soal terdeteksi")).toBeVisible();
+  await expect(page.getByRole("row").filter({ hasText: "Tanpa kunci?" })).toContainText("Kunci jawaban belum ditentukan");
+  await expect(page.getByText("memuat rumus Word yang tidak dapat dibaca")).toBeVisible();
+  await page.getByRole("button", { name: "Simpan Soal Valid (2)" }).click();
+  await expect(page.getByText("2 soal berhasil disimpan ke bank soal", { exact: true })).toBeVisible();
+  const [pg] = await prisma.soal.findMany({ where: { topik: { modulId }, tipe: "pg" }, include: { jawaban: true } });
+  expect(pg.detail).toBe("Ibu kota Indonesia?");
+  expect(pg.jawaban.filter((item) => item.benar).map((item) => item.detail)).toEqual(["Jakarta"]);
+});
+
+test("a JSON bank lists its broken questions, then is stored as a whole", async ({ page }) => {
+  const mk = `${modulId}-mk`;
+  const nama = `${modulId}-bank`;
+  await prisma.mataKuliah.create({ data: { id: mk, kode: mk, nama: mk } });
+  const soal = (id: string, benar: boolean) => ({
+    id, topikId: "t", detail: `Soal ${id}`, tipe: "pg", kesulitan: "mudah", createdAt: 1,
+    jawaban: [{ id: `${id}-a`, detail: "x", benar }, { id: `${id}-b`, detail: "y", benar: false }],
+  });
+  const pilih = (isi: unknown[]) => page.locator('input[accept="application/json"]').setInputFiles({
+    name: "bank.json", mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify({
+      app: "cbtman-bank", version: 1, modul: { id: "m", nama, mataKuliahId: mk }, topik: [{ id: "t", modulId: "m", nama: "Bab" }], soal: isi,
+    })),
+  });
+  try {
+    await page.goto("/admin/modul");
+    await pilih([soal("satu", true), soal("dua", false)]);
+    await expect(page.getByRole("alert").filter({ hasText: "Bank soal belum diimpor (1 masalah)" })).toContainText("Soal nomor 2");
+    expect(await prisma.modul.count({ where: { mataKuliahId: mk } })).toBe(0);
+    await pilih([soal("satu", true), soal("dua", true)]);
+    await expect(page.getByText(`Bank diimport: ${nama} (import) — 1 topik, 2 soal`)).toBeVisible();
+    expect(await prisma.soal.count({ where: { topik: { modul: { mataKuliahId: mk } } } })).toBe(2);
+  } finally {
+    await prisma.modul.deleteMany({ where: { mataKuliahId: mk } });
+    await prisma.mataKuliah.deleteMany({ where: { id: mk } });
+  }
+});
+
+test("the file page shows the remaining space and refuses other file types on the server", async ({ page }) => {
+  await page.goto("/admin/files");
+  await expect(page.getByText(/^Terpakai .+ dari 5 GB · sisa .+ · maksimal 10 MB per file$/)).toBeVisible();
+  await page.locator('input[accept="image/*,audio/*"]').setInputFiles({
+    name: "catatan.html", mimeType: "text/html", buffer: Buffer.from("<p>x</p>"),
+  });
+  await expect(page.getByText(/Gagal upload catatan\.html: Jenis file tidak didukung/)).toBeVisible();
 });

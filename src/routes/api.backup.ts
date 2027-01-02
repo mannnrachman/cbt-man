@@ -3,6 +3,7 @@ import { BackupFormatError } from "@/lib/cbt/backup-format";
 import { exportBackup, restoreBackup } from "@/lib/server/backup/archive";
 import { requireCaller } from "@/lib/server/db/auth";
 import { isSameOriginRequest } from "@/lib/server/db/same-origin";
+import { pesanGalat } from "@/lib/server/db/galat";
 
 const NO_STORE = { "cache-control": "no-store" };
 
@@ -37,8 +38,7 @@ export const Route = createFileRoute("/api/backup")({
             },
           });
         } catch (error) {
-          console.error("Failed to export backup", error);
-          return failed(500, "Backup gagal dibuat. Coba lagi atau periksa log server.");
+          return failed(500, pesanGalat("backup.export", error, "Backup gagal dibuat. Coba lagi atau periksa log server."));
         }
       },
       POST: async ({ request }) => {
@@ -54,8 +54,7 @@ export const Route = createFileRoute("/api/backup")({
             const detail = error.issues[0]?.message;
             return failed(400, detail ? `${error.message}: ${detail}` : error.message, error.issues);
           }
-          console.error("Failed to restore backup", error);
-          return failed(500, "Backup gagal dipulihkan. Data saat ini tidak diubah.");
+          return failed(500, pesanGalat("backup.restore", error, "Backup gagal dipulihkan. Data saat ini tidak diubah."));
         }
       },
     },

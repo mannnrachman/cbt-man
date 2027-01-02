@@ -28,6 +28,7 @@ services:
       SESSION_COOKIE_SECURE: "${SESSION_COOKIE_SECURE:-true}"
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       TRUSTED_PROXY_HOPS: ${TRUSTED_PROXY_HOPS:-0}
+      UPLOAD_MAX_TOTAL_MB: ${UPLOAD_MAX_TOTAL_MB:-5120}
       ENABLE_HSTS: ${ENABLE_HSTS:-false}
     volumes:
       - cbt-data:/app/data

@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
-import { semesterRepo, tahunAkademikRepo } from "@/lib/cbt/repos";
+import { semesterRepo, tahunAkademikRepo, useDataPanel } from "@/lib/cbt/repos";
 import { mutateSemesterServer } from "@/lib/server/akademik/functions";
 import { uid } from "@/lib/cbt/storage";
 import type { Semester } from "@/lib/cbt/types";
@@ -35,7 +35,8 @@ export const Route = createFileRoute("/_authenticated/admin/akademik/semester")(
 
 function SemesterPage() {
   const { confirm, dialog } = useConfirmDialog();
-  const [items, setItems] = useState<Semester[]>(semesterRepo.all());
+  useDataPanel();
+  const items = semesterRepo.all();
   const taList = tahunAkademikRepo.all();
   const [editing, setEditing] = useState<Semester | null>(null);
   const [open, setOpen] = useState(false);
@@ -62,7 +63,6 @@ function SemesterPage() {
       return;
     }
     semesterRepo.forget(id);
-    setItems(semesterRepo.all());
     toast.success("Semester dihapus");
   }
 
@@ -78,7 +78,6 @@ function SemesterPage() {
       return;
     }
     semesterRepo.upsert(payload);
-    setItems(semesterRepo.all());
     toast.success("Semester disimpan");
     setOpen(false);
   }

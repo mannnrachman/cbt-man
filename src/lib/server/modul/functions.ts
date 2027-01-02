@@ -15,12 +15,14 @@ import {
 import type { Modul, Topik, Soal } from "@/lib/cbt/types";
 import { isExamManagerRole } from "@/lib/cbt/roles";
 import { isExamEnded } from "@/lib/cbt/state-machines";
+import { angka, MAKS_KARAKTER_SOAL, MAKS_SOAL_IMPOR, panjangSoal, SOAL_TERLALU_PANJANG } from "@/lib/cbt/batas";
+import { kunciIsi, masalahSoal } from "@/lib/cbt/impor-soal";
 import { plainText } from "@/lib/cbt/sanitize";
 import { getKeyError } from "@/lib/cbt/scoring";
+import { DataError, pesanGalat } from "../db/galat";
 import { requireAuditLog, writeAuditLog } from "../db/audit";
 import { parseJson, toNumber } from "../db/json";
 import {
-	DataError,
 	modulColumns,
 	modulWriteSchema,
 	parsePayload,
@@ -154,12 +156,7 @@ export const mutateModulServer = createServerFn({ method: "POST" })
 			});
 			return { ok: true as const };
 		} catch (err) {
-			if (err instanceof DataError) return { ok: false as const, error: err.message };
-			console.error("[mutateModulServer]", err);
-			return {
-				ok: false as const,
-				error: "Gagal menyimpan modul",
-			};
+			return { ok: false as const, error: pesanGalat("mutateModulServer", err, "Gagal menyimpan modul") };
 		}
 	});
 
@@ -229,12 +226,7 @@ export const mutateTopikServer = createServerFn({ method: "POST" })
 			});
 			return { ok: true as const };
 		} catch (err) {
-			if (err instanceof DataError) return { ok: false as const, error: err.message };
-			console.error("[mutateTopikServer]", err);
-			return {
-				ok: false as const,
-				error: "Gagal menyimpan topik",
-			};
+			return { ok: false as const, error: pesanGalat("mutateTopikServer", err, "Gagal menyimpan topik") };
 		}
 	});
 
@@ -292,6 +284,10 @@ export const mutateSoalServer = createServerFn({ method: "POST" })
 					await tx.soal.delete({ where: { id: payload.id } });
 				} else {
 					const item = payload as Soal;
+					// Soal lama yang sudah melewati batas tetap dapat dikoreksi selama tidak bertambah panjang.
+					if (panjangSoal(item) > Math.max(MAKS_KARAKTER_SOAL, existing ? panjangSoal(existing) : 0)) {
+						throw new DataError(SOAL_TERLALU_PANJANG);
+					}
 					const { data, jawaban } = soalColumns(item);
 					await tx.soal.upsert({ where: { id: item.id }, update: data, create: { id: item.id, ...data } });
 					await tx.jawaban.deleteMany({ where: { soalId: item.id } });
@@ -313,12 +309,109 @@ export const mutateSoalServer = createServerFn({ method: "POST" })
 			});
 			return { ok: true as const };
 		} catch (err) {
-			if (err instanceof DataError) return { ok: false as const, error: err.message };
-			console.error("[mutateSoalServer]", err);
-			return {
-				ok: false as const,
-				error: "Gagal menyimpan soal",
+			return { ok: false as const, error: pesanGalat("mutateSoalServer", err, "Gagal menyimpan soal") };
+		}
+	});
+
+const SUDAH_BERUBAH = "Isi bank soal berubah saat impor diproses. Tidak ada soal yang disimpan. Pilih file lagi lalu ulangi.";
+
+/**
+ * Impor soal ke topik yang ada, atau satu bank lengkap bersama modul dan topiknya: semuanya tersimpan
+ * atau tidak sama sekali. Mengirim ulang data yang sama aman, karena ID-nya dikenali.
+ */
+export const importSoalServer = createServerFn({ method: "POST" })
+	.validator(
+		z.object({
+			soal: z.array(z.any()),
+			bank: z.object({ modul: z.any(), topik: z.array(z.any()) }).strict().optional(),
+		}).strict(),
+	)
+	.handler(async ({ data }) => {
+		try {
+			const caller = await requireCaller();
+			if (!caller) return { ok: false as const, error: "Forbidden" };
+			const soal: Soal[] = parsePayload("soal", soalWriteSchema, "bulkSet", data.soal);
+			const modul: Modul | undefined = data.bank && parsePayload("modul", modulWriteSchema, "upsert", data.bank.modul);
+			const topik: Topik[] = data.bank ? parsePayload("topik", topikWriteSchema, "bulkSet", data.bank.topik) : [];
+			const topikIds = [...new Set(soal.map((item) => item.topikId))];
+			if (caller.role !== "super_admin") {
+				if (data.bank || !isExamManagerRole(caller.role) || !(await operatorHasNav(caller, "modul")))
+					return { ok: false as const, error: "Forbidden" };
+				for (const id of topikIds)
+					if (!(await operatorCanTouchTopikId(caller, id))) return { ok: false as const, error: "Forbidden" };
+			}
+
+			if (soal.length > MAKS_SOAL_IMPOR) throw new DataError(`Sekali impor paling banyak ${angka(MAKS_SOAL_IMPOR)} soal. Bagi menjadi beberapa file.`);
+			if (soal.length === 0 && !modul) throw new DataError("Tidak ada soal untuk disimpan.");
+			const masalah = soal.flatMap((item, i) => {
+				const pesan = masalahSoal(item);
+				return pesan ? [`soal nomor ${i + 1}: ${pesan}`] : [];
+			});
+			if (masalah.length > 0) {
+				throw new DataError(`Tidak ada soal yang disimpan. ${masalah.length} soal bermasalah, ${masalah.slice(0, 5).join("; ")}.`);
+			}
+			if (modul && (topik.some((item) => item.modulId !== modul.id) || topikIds.some((id) => !topik.some((item) => item.id === id)))) {
+				throw new DataError("Ada topik atau soal yang tidak termasuk dalam bank ini.");
+			}
+
+			const ids = soal.map((item) => item.id);
+			/** Kiriman sebelumnya sudah tersimpan, hanya jawabannya yang tidak sampai ke browser. */
+			const sudahTersimpan = async (db: Pick<typeof prisma, "modul" | "soal">) => {
+				if (modul) return (await db.modul.count({ where: { id: modul.id } })) > 0;
+				const rows = await db.soal.findMany({ where: { id: { in: ids } }, select: { topikId: true } });
+				if (rows.length > 0 && (rows.length !== ids.length || rows.some((row) => !topikIds.includes(row.topikId)))) throw new DataError(SUDAH_BERUBAH);
+				return rows.length > 0;
 			};
+			if (await sudahTersimpan(prisma)) return { ok: true as const, jumlah: soal.length };
+
+			// Pembersihan isi memakan waktu, jadi dikerjakan sebelum transaksi dan diselingi permintaan lain.
+			const baris: ReturnType<typeof soalColumns>[] = [];
+			for (const item of soal) {
+				baris.push(soalColumns(item));
+				if (baris.length % 25 === 0) await new Promise((resolve) => setTimeout(resolve, 0));
+			}
+			const lama = await prisma.soal.findMany({ where: { topikId: { in: topikIds } }, include: { jawaban: true } });
+			const isi = new Set(lama.map((row) => kunciIsi(row as unknown as Soal)));
+			// Topik di dalam satu bank boleh memuat soal yang sama.
+			const ganda = modul ? [] : baris.flatMap(({ data: kolom, jawaban }, i) => {
+				const kunci = kunciIsi({ ...kolom, jawaban });
+				if (isi.has(kunci)) return [i + 1];
+				isi.add(kunci);
+				return [];
+			});
+			if (ganda.length > 0) {
+				throw new DataError(`Tidak ada soal yang disimpan. Soal nomor ${ganda.slice(0, 10).join(", ")} sudah ada di topik ini. Pilih file lagi untuk memeriksa ulang.`);
+			}
+
+			await prisma.$transaction(async (tx) => {
+				// Impor lain dapat selesai di antara pemeriksaan di atas dan transaksi ini.
+				if (!modul && (await tx.soal.count({ where: { topikId: { in: topikIds } } })) !== lama.length) {
+					if (await sudahTersimpan(tx)) return;
+					throw new DataError(SUDAH_BERUBAH);
+				}
+				if (modul) {
+					if (await sudahTersimpan(tx)) return;
+					if (!modul.mataKuliahId || !(await tx.mataKuliah.findUnique({ where: { id: modul.mataKuliahId }, select: { id: true } }))) {
+						throw new DataError("Mata kuliah pada file impor tidak ditemukan.");
+					}
+					await tx.modul.create({ data: { id: modul.id, ...modulColumns(modul) } });
+					await tx.topik.createMany({ data: topik.map((item) => ({ id: item.id, ...topikColumns(item), mataKuliahId: modul.mataKuliahId })) });
+				} else {
+					await assertTopikTidakTerkunci(tx, topikIds);
+				}
+				const tersimpan = await tx.soal.createMany({ data: baris.map(({ data: kolom }, i) => ({ id: ids[i], ...kolom })) });
+				await tx.jawaban.createMany({
+					data: baris.flatMap(({ jawaban }, i) => jawaban.map((entry) => ({ ...entry, soalId: ids[i] }))),
+				});
+				if (tersimpan.count !== ids.length) throw new Error("Jumlah soal tersimpan tidak sesuai");
+				await requireAuditLog({
+					userId: caller.id, userRole: caller.role, action: "soal.import", entity: "soal",
+					details: JSON.stringify({ nama: modul?.nama, jumlah: soal.length, topikIds }),
+				}, tx);
+			}, { maxWait: 30_000, timeout: 60_000 });
+			return { ok: true as const, jumlah: soal.length };
+		} catch (err) {
+			return { ok: false as const, error: pesanGalat("importSoalServer", err, "Impor gagal. Tidak ada soal yang disimpan. Coba lagi.") };
 		}
 	});
 

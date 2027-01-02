@@ -8,11 +8,13 @@ import {
   sesiRepo,
   configRepo,
   esaiBelumDinilai,
+  useDataPanel,
 } from "@/lib/cbt/repos";
 import { formatJam, formatTanggal, ZONA } from "@/lib/cbt/time";
 import { canAccessAdminPath } from "./admin";
 import { Button } from "@/components/ui/button";
 import { AdminPage, AdminPageHeader } from "@/components/cbt/AdminPage";
+import { PeringatanPenyimpanan } from "@/components/cbt/Penyimpanan";
 import { StatusBadge } from "@/components/cbt/StatusBadge";
 
 const MAX_ACTIVE_ROWS = 6;
@@ -23,6 +25,7 @@ export const Route = createFileRoute("/_authenticated/admin/")({
 
 function CommandCenter() {
   const user = useAuthStore((s) => s.user);
+  useDataPanel();
   const now = Date.now();
   const ONE_WEEK = 7 * 24 * 60 * 60 * 1000;
 
@@ -121,6 +124,8 @@ function CommandCenter() {
           </>
         }
       />
+
+      {user.role === "super_admin" && <PeringatanPenyimpanan />}
 
       <section aria-labelledby="dash-ringkasan" className="space-y-3">
         <h2 id="dash-ringkasan" className="sr-only">Ringkasan</h2>

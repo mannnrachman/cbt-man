@@ -333,3 +333,17 @@ test("a score that opens after the exam ends appears without reloading the page"
   await page.getByRole("link", { name: "Lihat hasil" }).click();
   await expect(page.getByText("dari 20, nilai sementara")).toBeVisible();
 });
+
+test("an essay stops at its limit with an explanation, and is still saved", async ({ page }) => {
+  const id = await seedExam();
+  await seedSession(id);
+  await login(page, id);
+  await page.goto(`/peserta/ujian/${id}/kerjakan`);
+  await answerBoth(page, "x".repeat(99_999));
+  const esai = page.getByRole("textbox", { name: /Jawaban esai/ });
+  await expect(page.getByText(/Batas 100\.000 karakter tercapai/)).toHaveCount(0);
+  await esai.press("End");
+  await esai.pressSequentially("yz");
+  await expect(page.getByText(/Batas 100\.000 karakter tercapai/)).toBeVisible();
+  await expect.poll(async () => (await savedAnswers(id))[1].jawabanEssay.length, { timeout: 15_000 }).toBe(100_000);
+});

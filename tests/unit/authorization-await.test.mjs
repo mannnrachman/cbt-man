@@ -9,10 +9,8 @@ test("question mutation awaits the topic authorization result", () => {
   );
 
   assert.match(server, /if \(!\(await operatorCanTouchTopikId\(caller, item\.topikId\)\)\)/);
-  assert.match(server, /console\.error\("\[mutateSoalServer\]", err\)/);
-  assert.match(server, /error: "Gagal menyimpan soal"/);
-  assert.match(server, /console\.error\("\[mutateModulServer\]", err\)/);
-  assert.match(server, /error: "Gagal menyimpan modul"/);
+  assert.match(server, /error: pesanGalat\("mutateSoalServer", err, "Gagal menyimpan soal"\)/);
+  assert.match(server, /error: pesanGalat\("mutateModulServer", err, "Gagal menyimpan modul"\)/);
 });
 
 test("role-management module and topic lists require super admin", () => {

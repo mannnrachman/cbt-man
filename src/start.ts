@@ -1,6 +1,7 @@
 import { createStart, createMiddleware } from "@tanstack/react-start";
 
 import { renderErrorPage } from "./lib/error-page";
+import { galatUntukPengguna } from "./lib/server/db/galat";
 
 const errorMiddleware = createMiddleware().server(async ({ next }) => {
   try {
@@ -17,6 +18,15 @@ const errorMiddleware = createMiddleware().server(async ({ next }) => {
   }
 });
 
+const galatMiddleware = createMiddleware({ type: "function" }).server(async ({ next, serverFnMeta }) => {
+  try {
+    return await next();
+  } catch (error) {
+    throw galatUntukPengguna(serverFnMeta?.name ?? "serverFn", error);
+  }
+});
+
 export const startInstance = createStart(() => ({
+  functionMiddleware: [galatMiddleware],
   requestMiddleware: [errorMiddleware],
 }));

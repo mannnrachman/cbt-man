@@ -6,14 +6,25 @@ import { getRequestHeaders } from "@tanstack/start-server-core";
 // Max 5 attempts per 10 minutes per key (IP or username).
 
 const MAX_ATTEMPTS = 5;
+const WINDOW_MS = 10 * 60 * 1000; // 10 minutes
+/**
+ * Token ujian diketik di lab yang diawasi, jadi salah ketik hanya perlu jeda sebentar. Batas ini tetap
+ * ada agar token pendek tidak dapat ditebak oleh skrip.
+ */
+const TOKEN_MAX_ATTEMPTS = 10;
+const TOKEN_WINDOW_MS = 60 * 1000;
 /** Satu lab sering keluar lewat satu IP; lima salah ketik tidak boleh mengunci seruangan. */
 export const MAX_LOGIN_PER_IP = 60;
-const WINDOW_MS = 10 * 60 * 1000; // 10 minutes
 const MAX_KEYS = 5000; // Cap map size to prevent memory leaks
 
 type Bucket = number[]; // Array of timestamps
 
 const buckets = new Map<string, Bucket>();
+
+const isTokenKey = (key: string) => key.startsWith("claimToken:");
+const maxAttempts = (key: string) =>
+	isTokenKey(key) ? TOKEN_MAX_ATTEMPTS : key.startsWith("login:ip:") ? MAX_LOGIN_PER_IP : MAX_ATTEMPTS;
+const windowMs = (key: string) => (isTokenKey(key) ? TOKEN_WINDOW_MS : WINDOW_MS);
 
 function getWindow(key: string, now: number): Bucket {
 	let bucket = buckets.get(key);
@@ -25,7 +36,7 @@ function getWindow(key: string, now: number): Bucket {
 	}
 	
 	// Remove old timestamps outside the sliding window
-	const cutoff = now - WINDOW_MS;
+	const cutoff = now - windowMs(key);
 	bucket = bucket.filter((t) => t > cutoff);
 	
 	buckets.set(key, bucket);
@@ -41,16 +52,18 @@ function getWindow(key: string, now: number): Bucket {
 	return bucket;
 }
 
-function limitedResult(bucket: Bucket, now: number): {
+function limitedResult(key: string, bucket: Bucket, now: number): {
 	ok: false;
 	error: string;
 	retryAfter: number;
 } {
 	const oldest = bucket[0];
-	const retryAfter = Math.max(1, Math.ceil((oldest + WINDOW_MS - now) / 1000));
+	const retryAfter = Math.max(1, Math.ceil((oldest + windowMs(key) - now) / 1000));
 	return {
 		ok: false,
-		error: `Terlalu banyak percobaan. Coba lagi dalam ${retryAfter} detik.`,
+		error: isTokenKey(key)
+			? `Terlalu banyak percobaan token. Tunggu ${retryAfter} detik lalu coba lagi, dan tanyakan token yang benar ke pengawas ruangan.`
+			: `Terlalu banyak percobaan. Coba lagi dalam ${retryAfter} detik.`,
 		retryAfter,
 	};
 }
@@ -58,7 +71,7 @@ function limitedResult(bucket: Bucket, now: number): {
 export function checkRateLimit(
 	identifier: string,
 	prefix: string,
-	options?: { record?: boolean; max?: number },
+	options?: { record?: boolean },
 ): {
 	ok: boolean;
 	error?: string;
@@ -68,8 +81,8 @@ export function checkRateLimit(
 	const now = Date.now();
 	const bucket = getWindow(key, now);
 
-	if (bucket.length >= (options?.max ?? MAX_ATTEMPTS)) {
-		return limitedResult(bucket, now);
+	if (bucket.length >= maxAttempts(key)) {
+		return limitedResult(key, bucket, now);
 	}
 
 	if (options?.record !== false) {
@@ -78,11 +91,11 @@ export function checkRateLimit(
 	return { ok: true };
 }
 
-export function recordRateLimit(identifier: string, prefix: string, max = MAX_ATTEMPTS): void {
+export function recordRateLimit(identifier: string, prefix: string): void {
 	const key = `${prefix}:${identifier}`;
 	const now = Date.now();
 	const bucket = getWindow(key, now);
-	if (bucket.length < max) {
+	if (bucket.length < maxAttempts(key)) {
 		bucket.push(now);
 	}
 }
@@ -100,7 +113,7 @@ export function getRateLimitStatus(
 	const bucket = buckets.get(key);
 	if (!bucket || bucket.length === 0) return null;
 	const oldest = bucket[0];
-	return { count: bucket.length, resetAt: oldest + WINDOW_MS };
+	return { count: bucket.length, resetAt: oldest + windowMs(key) };
 }
 
 // Cleanup old buckets periodically

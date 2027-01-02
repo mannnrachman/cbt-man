@@ -162,7 +162,7 @@ test("stored rich text is sanitized on every bank and exam write", async () => {
   const { prisma, as } = t;
   const bank = t.server("modul/functions");
   const exam = t.server("ujian/functions");
-  const keep = '<p>$a &lt; b$ dan $$\\frac{1}{2}$$ <img src="file://f_1" alt="Gambar"> ' +
+  const keep = '<p>$a &lt; b$ dan $$\\frac{1}{2}$$ <img src="file://f_a-1_Z" alt="Gambar"> ' +
     '<a href="file://f_audio">audio.mp3</a> <img src="data:image/png;base64,AAAA"></p>';
   const active = '<iframe title="x"></iframe><b onclick="void 0">tebal</b>';
   const clean = `${keep}<b>tebal</b>`;

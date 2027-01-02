@@ -16,10 +16,8 @@ import {
 	type Topik,
 	type Ujian,
 } from "@/lib/cbt/types";
+import { DataError } from "../db/galat";
 import { stringifyJson, toBigInt } from "../db/json";
-
-/** An error whose message is meant for the user. */
-export class DataError extends Error {}
 
 /** Strict copy without defaults: a missing field must stay untouched, not be reset. */
 function writeSchema(schema: z.ZodObject<any>, overrides: z.ZodRawShape = {}) {

@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
-import { unitAkademikRepo } from "@/lib/cbt/repos";
+import { unitAkademikRepo, useDataPanel } from "@/lib/cbt/repos";
 import { mutateUnitAkademikServer } from "@/lib/server/akademik/functions";
 import type { UnitAkademik } from "@/lib/cbt/types";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -24,11 +24,8 @@ export const Route = createFileRoute("/_authenticated/admin/akademik/")({
 });
 
 function UnitAkademikExplorer() {
-  const [units, setUnits] = useState<UnitAkademik[]>(() => unitAkademikRepo.all());
-
-  const refreshUnits = () => {
-    setUnits([...unitAkademikRepo.all()]);
-  };
+  useDataPanel();
+  const units = unitAkademikRepo.all();
 
   const fakultasList = units.filter((u) => u.tipe === "fakultas");
   const prodiList = units.filter((u) => u.tipe === "prodi" || u.tipe === "jurusan");
@@ -74,15 +71,15 @@ function UnitAkademikExplorer() {
         </TabsList>
 
         <TabsContent value="fakultas" className="mt-6">
-          <FakultasSection data={fakultasList} onUpdated={refreshUnits} />
+          <FakultasSection data={fakultasList} />
         </TabsContent>
 
         <TabsContent value="prodi" className="mt-6">
-          <ProdiSection data={prodiList} fakultas={fakultasList} onUpdated={refreshUnits} />
+          <ProdiSection data={prodiList} fakultas={fakultasList} />
         </TabsContent>
 
         <TabsContent value="kelas" className="mt-6">
-          <KelasSection data={kelasList} prodi={prodiList} onUpdated={refreshUnits} />
+          <KelasSection data={kelasList} prodi={prodiList} />
         </TabsContent>
       </Tabs>
     </div>
@@ -90,7 +87,7 @@ function UnitAkademikExplorer() {
 }
 
 // ---------------- 1. TAB FAKULTAS ----------------
-function FakultasSection({ data, onUpdated }: { data: UnitAkademik[]; onUpdated: () => void }) {
+function FakultasSection({ data }: { data: UnitAkademik[] }) {
   const { confirm, dialog } = useConfirmDialog();
   const [form, setForm] = useState<{ id: string; nama: string }>({ id: "", nama: "" });
   const [search, setSearch] = useState("");
@@ -121,7 +118,6 @@ function FakultasSection({ data, onUpdated }: { data: UnitAkademik[]; onUpdated:
     }
 
     unitAkademikRepo.upsert(payload);
-    onUpdated();
     toast.success(form.id ? "Fakultas diperbarui" : "Fakultas baru ditambahkan");
     setForm({ id: "", nama: "" });
   };
@@ -134,7 +130,6 @@ function FakultasSection({ data, onUpdated }: { data: UnitAkademik[]; onUpdated:
       return;
     }
     unitAkademikRepo.forget(id);
-    onUpdated();
     toast.success("Fakultas dihapus");
   };
 
@@ -249,11 +244,9 @@ function FakultasSection({ data, onUpdated }: { data: UnitAkademik[]; onUpdated:
 function ProdiSection({
   data,
   fakultas,
-  onUpdated,
 }: {
   data: UnitAkademik[];
   fakultas: UnitAkademik[];
-  onUpdated: () => void;
 }) {
   const { confirm, dialog } = useConfirmDialog();
   const [form, setForm] = useState<{ id: string; nama: string; fakultasId: string }>({
@@ -293,7 +286,6 @@ function ProdiSection({
     }
 
     unitAkademikRepo.upsert(payload);
-    onUpdated();
     toast.success(form.id ? "Program Studi diperbarui" : "Program Studi baru ditambahkan");
     setForm({ id: "", nama: "", fakultasId: "none" });
   };
@@ -306,7 +298,6 @@ function ProdiSection({
       return;
     }
     unitAkademikRepo.forget(id);
-    onUpdated();
     toast.success("Program Studi dihapus");
   };
 
@@ -452,11 +443,9 @@ function ProdiSection({
 function KelasSection({
   data,
   prodi,
-  onUpdated,
 }: {
   data: UnitAkademik[];
   prodi: UnitAkademik[];
-  onUpdated: () => void;
 }) {
   const { confirm, dialog } = useConfirmDialog();
   const [form, setForm] = useState<{ id: string; nama: string; prodiId: string }>({
@@ -496,7 +485,6 @@ function KelasSection({
     }
 
     unitAkademikRepo.upsert(payload);
-    onUpdated();
     toast.success(form.id ? "Kelas diperbarui" : "Kelas baru ditambahkan");
     setForm({ id: "", nama: "", prodiId: "none" });
   };
@@ -509,7 +497,6 @@ function KelasSection({
       return;
     }
     unitAkademikRepo.forget(id);
-    onUpdated();
     toast.success("Kelas dihapus");
   };
 

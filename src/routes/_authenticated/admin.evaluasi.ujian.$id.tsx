@@ -6,7 +6,7 @@ import { visibleUjians } from "@/lib/cbt/access";
 import { Search, CheckCircle2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 
-import { hydrateRepos } from "@/lib/cbt/repos";
+import { hydrateRepos, useDataPanel } from "@/lib/cbt/repos";
 
 export const Route = createFileRoute("/_authenticated/admin/evaluasi/ujian/$id")({
   loader: async () => {
@@ -23,6 +23,7 @@ export const Route = createFileRoute("/_authenticated/admin/evaluasi/ujian/$id")
 function EvaluasiUjianList() {
   const { id } = useParams({ from: "/_authenticated/admin/evaluasi/ujian/$id" });
   const user = useAuthStore((s) => s.user);
+  useDataPanel();
   const navigate = useNavigate();
   const [search, setSearch] = useState("");
 
