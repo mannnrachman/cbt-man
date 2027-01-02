@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ZONA_BAWAAN, zonaSah } from "./time.ts";
 
 // ---------------- Enums ----------------
 export const RoleEnum = z.enum(["super_admin", "admin_prodi", "evaluator", "mahasiswa"]);
@@ -287,5 +288,6 @@ export const ConfigSchema = z.object({
 	multiDevice: z.boolean().default(false),
 	// RBAC menu matrix per role -> array of nav keys allowed
 	roleAccess: z.record(z.string(), z.array(z.string())).default({}),
+	zonaWaktu: z.string().refine(zonaSah, "Zona waktu tidak dikenal. Pilih dari daftar.").default(ZONA_BAWAAN),
 });
 export type AppConfig = z.infer<typeof ConfigSchema>;

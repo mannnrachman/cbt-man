@@ -2,6 +2,7 @@
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { sesiRepo, ujianRepo, mataKuliahRepo, soalUntukSesi } from "@/lib/cbt/repos";
+import { formatTanggal } from "@/lib/cbt/time";
 import { useAuthStore } from "@/lib/cbt/auth-store";
 import { visibleUjians } from "@/lib/cbt/access";
 import { esaiSesi } from "@/lib/cbt/scoring";
@@ -24,7 +25,7 @@ export const Route = createFileRoute("/_authenticated/admin/evaluasi/")({
 
 function formatDate(ts?: number) {
   if (!ts) return "Belum diatur";
-  return new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', year: 'numeric', timeZone: "Asia/Jakarta" }).format(new Date(ts));
+  return formatTanggal(ts);
 }
 
 function EvaluasiList() {

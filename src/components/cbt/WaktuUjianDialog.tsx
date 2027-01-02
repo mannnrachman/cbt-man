@@ -15,7 +15,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { hydrateRepos, invalidateReposCache } from "@/lib/cbt/repos";
-import { fromDateTimeLocal, toDateTimeLocal } from "@/lib/cbt/time";
+import { fromDateTimeLocal, toDateTimeLocal, ZONA } from "@/lib/cbt/time";
 import type { Ujian } from "@/lib/cbt/types";
 import { beriWaktuKhususServer, ubahJadwalUjianServer } from "@/lib/server/ujian/waktu";
 
@@ -118,7 +118,7 @@ function InputJam({ id, label, value, onChange }: {
 }) {
   return (
     <div className="space-y-2">
-      <Label htmlFor={id}>{label}</Label>
+      <Label htmlFor={id}>{label} ({ZONA})</Label>
       <Input id={id} type="datetime-local" required value={value} onChange={(e) => onChange(e.target.value)} />
     </div>
   );

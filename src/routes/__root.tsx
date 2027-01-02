@@ -8,10 +8,12 @@ import {
   Scripts,
 } from "@tanstack/react-router";
 import type { ErrorComponentProps } from "@tanstack/react-router";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import { Toaster } from "@/components/ui/sonner";
 import { APPEARANCE_INIT_SCRIPT } from "@/lib/cbt/theme-store";
+import { getZonaWaktuServer } from "@/lib/server/snapshot/functions";
+import { aturZona } from "@/lib/cbt/time";
 import appCss from "../styles.css?url";
 
 function NotFoundComponent() {
@@ -111,6 +113,9 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       },
     ],
   }),
+  // Tanpa zona, halaman tetap dapat dibuka dengan zona bawaan; galat databasenya dilaporkan halaman itu sendiri.
+  loader: async () => aturZona(await getZonaWaktuServer().catch(() => undefined)),
+  staleTime: Infinity,
   shellComponent: RootShell,
   component: RootComponent,
   notFoundComponent: NotFoundComponent,
@@ -133,6 +138,10 @@ function RootShell({ children }: { children: ReactNode }) {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+  const zona = Route.useLoaderData();
+  // Saat hidrasi loader tidak dijalankan lagi, jadi zona dari server dipasang sebelum halaman pertama dirender.
+  // Hanya sekali: sesudahnya zona mengikuti Pengaturan.
+  useState(() => aturZona(zona));
 
   return (
     <QueryClientProvider client={queryClient}>

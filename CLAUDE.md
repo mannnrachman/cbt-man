@@ -63,7 +63,7 @@ Arsitektur utama adalah `routes → src/lib/cbt → src/lib/server → Prisma/SQ
 - Pertahankan guard server ketika memperbaiki UI; UI filtering hanya UX.
 - Gunakan komponen Radix/proyek yang telah ada. Jangan membuat fake button dari `div` atau kontrol tanpa keyboard/accessibility semantics.
 - Untuk UI async, tangani rejection dan loading/error state.
-- UI berbasis waktu harus memakai timezone yang disetujui (`Asia/Jakarta` bila menampilkan WIB) dan menghindari SSR hydration mismatch.
+- UI berbasis waktu harus lewat `src/lib/cbt/time.ts`, selalu menuliskan `ZONA` (dipilih Super Admin di Pengaturan, zona mana pun di dunia; bawaannya WIB), tidak menganggap satu hari selalu 24 jam, dan tidak menulis nama zona langsung, dan menghindari SSR hydration mismatch.
 - Jangan mengembalikan route lama atau navigation yang tidak cocok dengan `ADMIN_ROUTE_RULES`/role access.
 
 ## File dan perubahan yang dilarang

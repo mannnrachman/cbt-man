@@ -9,6 +9,7 @@ import {
   configRepo,
   esaiBelumDinilai,
 } from "@/lib/cbt/repos";
+import { formatJam, formatTanggal, ZONA } from "@/lib/cbt/time";
 import { canAccessAdminPath } from "./admin";
 import { Button } from "@/components/ui/button";
 import { AdminPage, AdminPageHeader } from "@/components/cbt/AdminPage";
@@ -89,7 +90,6 @@ function CommandCenter() {
     return num.toString();
   };
 
-  const jakarta = { timeZone: "Asia/Jakarta" } as const;
   const stats = [
     { label: "Peserta", value: formatNumber(counts.peserta), note: newPeserta > 0 ? `+${newPeserta} minggu ini` : "Terdaftar" },
     { label: "Ujian", value: formatNumber(counts.ujian), note: `${activeExams.length} berlangsung, ${upcomingExamCount} mendatang` },
@@ -176,7 +176,7 @@ function CommandCenter() {
                   <p className="font-medium text-foreground">{exam.nama}</p>
                   <p className="text-ui text-muted-foreground">
                     <span suppressHydrationWarning>
-                      Berakhir pukul {new Date(exam.endAt).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", ...jakarta })} WIB
+                      Berakhir pukul {formatJam(exam.endAt)} {ZONA}
                     </span>
                   </p>
                 </div>
@@ -213,8 +213,8 @@ function CommandCenter() {
               <li key={exam.id} className="flex flex-col justify-between gap-1 py-4 sm:flex-row sm:items-center">
                 <p className="font-medium text-foreground">{exam.nama}</p>
                 <p className="text-ui tabular-nums text-muted-foreground" suppressHydrationWarning>
-                  {new Date(exam.beginAt).toLocaleDateString("id-ID", { day: "numeric", month: "short", ...jakarta })},{" "}
-                  {new Date(exam.beginAt).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", ...jakarta })} WIB
+                  {formatTanggal(exam.beginAt, { day: "numeric", month: "short" })},{" "}
+                  {formatJam(exam.beginAt)} {ZONA}
                 </p>
               </li>
             ))}

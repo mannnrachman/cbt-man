@@ -64,7 +64,7 @@ async function fillEverything(rt) {
   } });
   await prisma.appConfig.create({ data: {
     id: "app", appName: "Kampus", appLogo: "logo", appDeskripsi: "Deskripsi", pesanLogin: "Halo", mobileLock: true,
-    multiDevice: true, roleAccess: '{"admin_prodi":["ujian"],"evaluator":["hasil"]}',
+    multiDevice: true, zonaWaktu: "Europe/London", roleAccess: '{"admin_prodi":["ujian"],"evaluator":["hasil"]}',
   } });
   await prisma.auditLog.create({ data: {
     id: "al_lama", userId: "admin", userRole: "super_admin", action: "users.upsert", entity: "users", entityId: "mhs",

@@ -3,6 +3,7 @@ import { prisma } from "../db/prisma";
 import { requireCaller, seedIfNeeded } from "../db/auth";
 import { buildSnapshotForUser } from "../repos/snapshot";
 import { buildPublicBootConfig } from "../repos/mappers";
+import { ZONA_BAWAAN } from "@/lib/cbt/time";
 
 export const getCbtSnapshot = createServerFn({ method: "GET" }).handler(
 	async () => {
@@ -13,6 +14,12 @@ export const getCbtSnapshot = createServerFn({ method: "GET" }).handler(
 		return { ...snapshot, serverNow: Date.now() };
 	},
 );
+
+/** Dipakai setiap halaman sebelum jam apa pun ditulis, juga saat server merender. */
+export const getZonaWaktuServer = createServerFn({ method: "GET" }).handler(async () => {
+	const row = await prisma.appConfig.findUnique({ where: { id: "app" }, select: { zonaWaktu: true } });
+	return row?.zonaWaktu ?? ZONA_BAWAAN;
+});
 
 export const getPublicBootConfigServer = createServerFn({
 	method: "GET",

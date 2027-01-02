@@ -1,4 +1,5 @@
 import type { Ujian, WaktuKhusus } from "./types";
+import { formatWaktu } from "./time.ts";
 
 export type ExamAvailability = "upcoming" | "active" | "ended" | "open";
 
@@ -62,9 +63,9 @@ export function getExamAvailabilityMessage(
   if (locale === "en") {
     switch (status) {
       case "upcoming":
-        return `This exam opens on ${ujian.beginAt ? new Date(ujian.beginAt).toLocaleString() : ""}.`;
+        return `This exam opens on ${ujian.beginAt ? formatWaktu(ujian.beginAt) : ""}.`;
       case "ended":
-        return `This exam closed on ${ujian.endAt ? new Date(ujian.endAt).toLocaleString() : ""}.`;
+        return `This exam closed on ${ujian.endAt ? formatWaktu(ujian.endAt) : ""}.`;
       case "open":
       case "active":
         return "";
@@ -73,9 +74,9 @@ export function getExamAvailabilityMessage(
 
   switch (status) {
     case "upcoming":
-      return `Ujian belum dimulai. Dibuka pada ${ujian.beginAt ? new Date(ujian.beginAt).toLocaleString("id-ID") : ""}.`;
+      return `Ujian belum dimulai. Dibuka pada ${ujian.beginAt ? formatWaktu(ujian.beginAt) : ""}.`;
     case "ended":
-      return `Ujian sudah berakhir pada ${ujian.endAt ? new Date(ujian.endAt).toLocaleString("id-ID") : ""}.`;
+      return `Ujian sudah berakhir pada ${ujian.endAt ? formatWaktu(ujian.endAt) : ""}.`;
     case "open":
     case "active":
       return "";

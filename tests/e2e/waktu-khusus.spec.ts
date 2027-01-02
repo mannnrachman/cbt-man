@@ -4,6 +4,9 @@ import { PrismaClient } from "@prisma/client";
 // @ts-expect-error -- helper is an untyped .mjs module shared with plain Node scripts
 import { createSqliteAdapter } from "../../src/lib/server/db/sqlite-adapter.mjs";
 
+// Komputer di zona lain tetap mengisi dan membaca jam kampus (WIB).
+test.use({ timezoneId: "Asia/Jakarta" });
+
 const url = process.env.DATABASE_URL ?? `file:${path.resolve("prisma/e2e.db")}`;
 const db = new PrismaClient({ adapter: createSqliteAdapter(url) });
 const MINUTE = 60_000;
@@ -72,8 +75,9 @@ test("a manager reschedules a published exam before it starts", async ({ page })
   await page.getByLabel("Alasan").fill("Ruangan dipakai");
   await page.getByRole("button", { name: "Simpan", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(page.getByLabel("Waktu Mulai", { exact: true })).toHaveValue("2035-02-03T08:00");
+  await expect(page.getByLabel("Waktu Mulai (WIB)", { exact: true })).toHaveValue("2035-02-03T08:00");
   const ujian = await db.ujian.findUniqueOrThrow({ where: { id: run } });
+  expect(Number(ujian.beginAt)).toBe(Date.parse("2035-02-03T08:00+07:00"));
   expect([ujian.durasiMenit, Number(ujian.endAt) - Number(ujian.beginAt)]).toEqual([45, 120 * MINUTE]);
 });
 

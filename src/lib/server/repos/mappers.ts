@@ -1,3 +1,4 @@
+import { ZONA_BAWAAN } from "@/lib/cbt/time";
 import { z } from "zod";
 import type { AppConfig, Modul, NavKey, Soal, SesiSnapshot, SesiUjian, TokenUjian, Topik, Ujian, User, WaktuKhusus, UnitAkademik, TahunAkademik, Semester, MataKuliah, PenawaranMataKuliah } from "@/lib/cbt/types";
 import { prisma } from "@/lib/server/db/prisma";
@@ -239,6 +240,7 @@ export function buildConfig(config: SnapshotRows["config"]): AppConfig {
 		mobileLock: config?.mobileLock ?? false,
 		multiDevice: config?.multiDevice ?? false,
 		roleAccess: parseRoleAccess(config?.roleAccess),
+		zonaWaktu: config?.zonaWaktu ?? ZONA_BAWAAN,
 	};
 }
 

@@ -242,6 +242,8 @@ model AppConfig {
   mobileLock   Boolean @default(false)
   multiDevice  Boolean @default(false)
   roleAccess   String  @default("{}")
+  /// Nama zona IANA, misalnya Asia/Tokyo
+  zonaWaktu    String  @default("Asia/Jakarta")
 }
 
 model AuditLog {
