@@ -12,7 +12,7 @@ export async function examRuntime() {
   const caller = () => store.getStore() ?? "admin";
   const r = runtime(prisma, caller);
   const deps = {
-    "@tanstack/react-start": { createServerFn },
+    "@tanstack/react-start": { createServerFn, createServerOnlyFn: (fn) => fn },
     "@tanstack/start-server-core": { getRequestIP: () => "127.0.0.1", setResponseHeader() {} },
     "../db/prisma": { prisma }, "@/lib/server/db/prisma": { prisma },
     "../db/auth": r.auth, "../db/audit": r.audit,

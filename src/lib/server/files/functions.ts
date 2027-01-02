@@ -1,4 +1,4 @@
-import { createServerFn } from "@tanstack/react-start";
+import { createServerFn, createServerOnlyFn } from "@tanstack/react-start";
 import { uid } from "@/lib/server/db/id.server";
 import { z } from "zod";
 
@@ -405,8 +405,8 @@ const fileDalam = (isi: IsiBerfile[]) => new Set(isi.flatMap((item) => [
   ...(item.audioFileId ? [item.audioFileId] : []),
 ]));
 
-/** Hanya file yang baru dipakai diperiksa, supaya isi lama tetap dapat disunting. */
-export async function pastikanFileBolehDipakai(caller: UserRow, sesudah: IsiBerfile[], sebelum: IsiBerfile[] = []) {
+/** Hanya file yang baru dipakai diperiksa, supaya isi lama tetap dapat disunting. Khusus server: berkas ini juga dimuat browser. */
+export const pastikanFileBolehDipakai = createServerOnlyFn(async (caller: UserRow, sesudah: IsiBerfile[], sebelum: IsiBerfile[] = []) => {
   if (caller.role === "super_admin") return;
   const lama = fileDalam(sebelum);
   for (const id of fileDalam(sesudah)) {
@@ -418,7 +418,7 @@ export async function pastikanFileBolehDipakai(caller: UserRow, sesudah: IsiBerf
       );
     }
   }
-}
+});
 
 export const listStoredFiles = createServerFn({ method: "GET" }).handler(async () => {
   const auth = await requireFileManagerAccess();
