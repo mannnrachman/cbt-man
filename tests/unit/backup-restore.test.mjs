@@ -50,12 +50,14 @@ async function fillEverything(rt) {
     beginAt: 100n, endAt: 200n, tokenAktif: true, ipRange: "10.0.0.0/8", groupIds: '["a-prodi"]', mataKuliahId: "mk",
     semesterId: "smt", penawaranId: "kelas", showResult: false, showResultDetail: true, fullscreenWajib: false,
     topicSets: JSON.stringify([{ id: "ts", topikId: "topik", tipe: "pg", kesulitan: "sulit", jumlah: 1, jumlahOpsi: 5, acakSoal: false, acakJawaban: false }]),
+    soalBeku: JSON.stringify([{ ...question("soal"), kolomBaru: 1 }]),
     maxPindahTab: 9, blokirShortcut: false, mode: "offline", allowCalculator: true, allowNilaiNormal: true,
   });
   await prisma.tokenUjian.create({ data: { id: "tok", ujianId: "ujian", kode: "ABC", dipakaiOleh: "mhs", dipakaiAt: 120n, expireAt: 190n } });
   await prisma.tokenClaim.create({ data: { id: "klaim", ujianId: "ujian", pesertaId: "mhs", kode: "ABC", claimedAt: 121n } });
+  await prisma.waktuKhusus.create({ data: { id: "wk", ujianId: "ujian", pesertaId: "mhs", beginAt: 210n, endAt: 290n } });
   await prisma.sesiUjian.create({ data: {
-    id: "sesi", ujianId: "ujian", pesertaId: "mhs", status: "selesai", mulaiAt: 110n, selesaiAt: 150n, endsAt: 180n,
+    id: "sesi", ujianId: "ujian", pesertaId: "mhs", status: "selesai", mulaiAt: 110n, selesaiAt: 150n, endsAt: 180n, tambahanMenit: 7,
     soalIds: '["soal"]', soalSnapshot: JSON.stringify([question("soal")]), jawabanOrder: '{"soal":["soal-a"]}',
     jawaban: JSON.stringify([{ soalId: "soal", jawabanIds: ["soal-a"], jawabanEssay: "teks", ragu: true, skor: 2.5, catatanGrader: "baik", kolomBaru: 1 }]),
     pelanggaran: 3, skorTotal: 2.5, maxSkor: 5, gradedAt: 160n, gradedBy: "admin", createdAt: 109n,
@@ -142,12 +144,19 @@ test("restoring a backup sanitizes questions and exam descriptions", async () =>
       where: { id: "soal" },
       data: { detail: active, pembahasan: active, jawaban: { updateMany: { where: {}, data: { detail: active } } } },
     });
-    await rt.prisma.ujian.update({ where: { id: "ujian" }, data: { deskripsi: active } });
+    const soalBeku = JSON.stringify([{
+      id: "soal", topikId: "topik", tipe: "pg", kesulitan: "sulit", createdAt: 1, detail: active, pembahasan: active,
+      jawaban: [{ id: "soal-a", detail: active, benar: true }],
+    }]);
+    await rt.prisma.ujian.update({ where: { id: "ujian" }, data: { deskripsi: active, soalBeku } });
     const body = Buffer.from(await (await rt.backupRoute().GET()).arrayBuffer());
     assert.equal((await rt.backupRoute().POST({ request: restoreRequest(body) })).status, 200);
     const row = await rt.prisma.soal.findUnique({ where: { id: "soal" }, include: { jawaban: true } });
     assert.deepEqual([row.detail, row.pembahasan, row.jawaban[0].detail], [clean, clean, clean]);
     assert.equal((await rt.prisma.ujian.findUnique({ where: { id: "ujian" } })).deskripsi, clean);
+    const beku = await rt.prisma.ujian.findUnique({ where: { id: "ujian" }, select: { soalBeku: true } });
+    const [soal] = JSON.parse(beku.soalBeku);
+    assert.deepEqual([soal.detail, soal.pembahasan, soal.jawaban[0].detail], [clean, clean, clean]);
   } finally { await rt.close(); }
 });
 

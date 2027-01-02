@@ -13,6 +13,7 @@ import {
 } from "../db/auth";
 import { isExamManagerRole, isOperatorRole } from "@/lib/cbt/roles";
 import type { SesiUjian } from "@/lib/cbt/types";
+import { jadwalPribadi } from "@/lib/cbt/availability";
 import { requireAuditLog, writeAuditLog } from "../db/audit";
 import { deleteSessionsForUser } from "../db/session";
 import { stringifyJson, toNumber, parseJson } from "../db/json";
@@ -21,7 +22,8 @@ import { getClientIp, ipInRanges } from "@/lib/cbt/cidr";
 import { gradeAnswers } from "@/lib/cbt/scoring";
 import { validateParticipantAnswers } from "@/lib/cbt/session-answers";
 import { uid } from "@/lib/cbt/storage";
-import { mapSoal, mapSesi, mapUjian } from "../repos/mappers";
+import { mapSoal, mapSesi, mapUjian, mapWaktuKhusus } from "../repos/mappers";
+import { bacaKumpulanSoal, simpanSoalBeku } from "./soal-beku";
 import { Prisma } from "@prisma/client";
 
 const SUBMIT_GRACE_MS = 30_000;
@@ -58,8 +60,9 @@ async function gradeSesiServerSide(item: SesiUjian): Promise<SesiUjian> {
 	};
 }
 
+/** `endsAt` sendiri yang menentukan: waktu khusus boleh melewati jadwal umum ujian. */
 function sesiDeadline(row: { endsAt: bigint | null; ujian: { endAt: bigint | null } }): number {
-	return Math.min(toNumber(row.endsAt) ?? Infinity, toNumber(row.ujian.endAt) ?? Infinity);
+	return toNumber(row.endsAt) ?? toNumber(row.ujian.endAt) ?? Infinity;
 }
 
 /** With `expiredBefore`, only a session whose deadline is still before that time is closed. */
@@ -102,7 +105,7 @@ function sweepExpiredSesi(): Promise<void> {
 		const expiredBefore = Date.now() - SUBMIT_GRACE_MS - SWEEP_MARGIN_MS;
 		const expired = { lt: BigInt(expiredBefore) };
 		const rows = await prisma.sesiUjian.findMany({
-			where: { status: "sedang", OR: [{ endsAt: expired }, { ujian: { endAt: expired } }] },
+			where: { status: "sedang", OR: [{ endsAt: expired }, { endsAt: null, ujian: { endAt: expired } }] },
 			select: { id: true },
 		});
 		for (const { id } of rows) {
@@ -203,9 +206,7 @@ export const saveParticipantSesiServer = createServerFn({ method: "POST" })
 			const now = Date.now();
 			const endsAt = toNumber(sesiRow.endsAt);
 			const examEndAt = toNumber(sesiRow.ujian.endAt);
-			const timedOut =
-				(endsAt !== undefined && now > endsAt) ||
-				(examEndAt !== undefined && now > examEndAt);
+			const timedOut = endsAt !== undefined ? now > endsAt : examEndAt !== undefined && now > examEndAt;
 			// Allow the client's final submit to arrive after the deadline; a plain
 			// autosave after the deadline must still be rejected.
 			const deadline = sesiDeadline(sesiRow);
@@ -513,6 +514,9 @@ export const getLiveOnlineSesis = createServerFn({ method: "GET" }).handler(
 			const canTouch = new Map(canTouchEntries);
 			scoped = rows.filter((r) => canTouch.get(r.ujianId));
 		}
+		const khusus = new Map((await prisma.waktuKhusus.findMany({
+			where: { ujianId: { in: [...new Set(scoped.map((r) => r.ujianId))] } },
+		})).map((item) => [`${item.ujianId}:${item.pesertaId}`, mapWaktuKhusus(item)]));
 		return scoped.map((r: any) => {
 			const soalIds = parseJson<string[]>(r.soalIds, []);
 			const jawaban = parseJson<any[]>(r.jawaban, []);
@@ -525,6 +529,8 @@ export const getLiveOnlineSesis = createServerFn({ method: "GET" }).handler(
 				status: r.status,
 				mulaiAt: Number(r.mulaiAt),
 				endsAt: Number(r.endsAt),
+				tambahanMenit: r.tambahanMenit as number,
+				jamKhusus: khusus.get(`${r.ujianId}:${r.pesertaId}`),
 				pelanggaran: r.pelanggaran,
 				user: r.peserta ? { namaLengkap: r.peserta.namaLengkap, username: r.peserta.username } : undefined,
 				ujian: r.ujian ? { nama: r.ujian.nama } : undefined,
@@ -584,10 +590,14 @@ export const createSesiServer = createServerFn({ method: "POST" })
 
 			// 3. Validasi jadwal
 			const now = Date.now();
-			if (ujian.beginAt !== undefined && now < ujian.beginAt) {
+			const khusus = await prisma.waktuKhusus.findUnique({
+				where: { ujianId_pesertaId: { ujianId: ujian.id, pesertaId: caller.id } },
+			});
+			const jadwal = jadwalPribadi(ujian, khusus && mapWaktuKhusus(khusus), now);
+			if (jadwal.beginAt !== undefined && now < jadwal.beginAt) {
 				return { ok: false as const, error: "Ujian belum dimulai" };
 			}
-			if (ujian.endAt !== undefined && now > ujian.endAt) {
+			if (jadwal.endAt !== undefined && now > jadwal.endAt) {
 				return { ok: false as const, error: "Ujian sudah berakhir" };
 			}
 
@@ -615,13 +625,8 @@ export const createSesiServer = createServerFn({ method: "POST" })
 				}
 			}
 
-			// 6. Pilih soal dari database
-			const allSoal = await prisma.soal.findMany({
-				where: {
-					topikId: { in: ujian.topicSets.map((ts) => ts.topikId) },
-				},
-				include: { jawaban: true },
-			});
+			// 6. Pilih soal dari salinan ujian, atau dari bank bila ini sesi pertamanya
+			const { soal: allSoal, beku } = await bacaKumpulanSoal(prisma, ujian);
 
 			const soalPools = new Map<string, typeof allSoal>();
 			for (const s of allSoal) {
@@ -669,21 +674,21 @@ export const createSesiServer = createServerFn({ method: "POST" })
 
 			const sesiId = uid("se_");
 
-			await prisma.sesiUjian.create({
+			const sesiBaru = {
 				data: {
 					id: sesiId,
 					ujianId: ujian.id,
 					pesertaId: caller.id,
-					status: "sedang",
+					status: "sedang" as const,
 					mulaiAt: BigInt(now),
 					endsAt: BigInt(
 						Math.min(
 							now + ujian.durasiMenit * 60_000,
-							ujian.endAt ?? Number.MAX_SAFE_INTEGER,
+							jadwal.endAt ?? Number.MAX_SAFE_INTEGER,
 						),
 					),
 					soalIds: stringifyJson(soalTerpilih.map((s) => s.id)),
-					soalSnapshot: stringifyJson(soalTerpilih.map(mapSoal)),
+					soalSnapshot: stringifyJson(soalTerpilih),
 					jawabanOrder: stringifyJson(jawabanOrder),
 					jawaban: stringifyJson(
 						soalTerpilih.map((s) => ({
@@ -695,7 +700,18 @@ export const createSesiServer = createServerFn({ method: "POST" })
 					),
 					createdAt: BigInt(now),
 				},
-			});
+			};
+			if (beku) {
+				await prisma.sesiUjian.create(sesiBaru);
+			} else {
+				// Satu kelas dapat menekan mulai bersamaan, jadi antrean transaksinya boleh lama.
+				const mulai = await prisma.$transaction(async (tx) => {
+					if (!(await simpanSoalBeku(tx, ujian.id, allSoal))) return false;
+					await tx.sesiUjian.create(sesiBaru);
+					return true;
+				}, { maxWait: 30_000, timeout: 30_000 });
+				if (!mulai) return { ok: false as const, error: "Soal ujian baru saja disiapkan. Tekan mulai sekali lagi." };
+			}
 
 			return { ok: true as const, sesiId };
 		} catch (err) {

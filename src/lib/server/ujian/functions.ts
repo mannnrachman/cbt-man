@@ -16,8 +16,10 @@ import type { Ujian, TokenUjian } from "@/lib/cbt/types";
 import { isExamManagerRole, isOperatorRole } from "@/lib/cbt/roles";
 import { requireAuditLog, writeAuditLog } from "../db/audit";
 import { Prisma } from "@prisma/client";
-import { stringifyJson, toBigInt, parseJson } from "../db/json";
-import { mapToken, mapUjian } from "../repos/mappers";
+import { stringifyJson, toBigInt, toNumber, parseJson } from "../db/json";
+import { mapToken, mapUjian, mapWaktuKhusus } from "../repos/mappers";
+import { peringatanHasilTerbuka } from "../repos/result-release";
+import { getExamAvailabilityStatus, isExamAvailable, jadwalPribadi } from "@/lib/cbt/availability";
 import { parsePayload, tokenWriteSchema, ujianColumns, ujianWriteSchema } from "../repos/write-schemas";
 import { plainText } from "@/lib/cbt/sanitize";
 import { getKeyError } from "@/lib/cbt/scoring";
@@ -245,6 +247,8 @@ export const extendJadwalUjianServer = createServerFn({ method: "POST" })
 		z.object({
 			ujianId: z.string().min(1),
 			newEndAt: z.number().int().positive(),
+			alasan: z.string().trim().max(500).optional(),
+			konfirmasiHasilTerbuka: z.boolean().optional(),
 		}),
 	)
 	.handler(async ({ data }) => {
@@ -263,6 +267,9 @@ export const extendJadwalUjianServer = createServerFn({ method: "POST" })
 			} else if (caller.role !== "super_admin") {
 				return { ok: false as const, error: "Forbidden" };
 			}
+
+			const peringatan = !data.konfirmasiHasilTerbuka && (await peringatanHasilTerbuka(prisma, data.ujianId));
+			if (peringatan) return { ok: false as const, hasilTerbuka: true, error: peringatan };
 
 			await prisma.$transaction(async (tx) => {
 				const exam = await tx.ujian.findUnique({
@@ -286,16 +293,13 @@ export const extendJadwalUjianServer = createServerFn({ method: "POST" })
 					data: { endAt: BigInt(data.newEndAt) },
 				});
 				if (updated.count !== 1) throw new ExamScheduleValidationError("Jadwal ujian telah berubah. Muat ulang lalu coba lagi.");
-				// endsAt peserta tidak pernah melewati endAt ujian, jadi keduanya harus bergeser bersama.
-				if (exam.endAt === null) {
-					await tx.sesiUjian.updateMany({
-						where: { ujianId: data.ujianId, status: "sedang", endsAt: { gt: BigInt(data.newEndAt) } },
-						data: { endsAt: BigInt(data.newEndAt) },
-					});
-				} else {
+				// Setelah jadwal umum berakhir, hanya waktu yang masih akan datang yang benar-benar bertambah;
+				// tanpa itu, perpanjangan keesokan harinya memberi peserta susulan tambahan satu hari penuh.
+				if (exam.endAt !== null) {
+					const tambahan = data.newEndAt - Math.max(Number(exam.endAt), Date.now());
 					await tx.sesiUjian.updateMany({
 						where: { ujianId: data.ujianId, status: "sedang", endsAt: { not: null } },
-						data: { endsAt: { increment: BigInt(data.newEndAt) - exam.endAt } },
+						data: { endsAt: { increment: BigInt(tambahan) } },
 					});
 				}
 				const auditResult = await writeAuditLog({
@@ -304,6 +308,11 @@ export const extendJadwalUjianServer = createServerFn({ method: "POST" })
 					action: "ujian.extendJadwal",
 					entity: "ujian",
 					entityId: data.ujianId,
+					details: JSON.stringify({
+						alasan: data.alasan,
+						lama: { selesai: exam.endAt === null ? null : new Date(Number(exam.endAt)).toISOString() },
+						baru: { selesai: new Date(data.newEndAt).toISOString() },
+					}),
 				}, tx);
 				if (!auditResult.ok) throw new Error(auditResult.error);
 			});
@@ -591,8 +600,19 @@ export const claimExamToken = createServerFn({ method: "POST" })
 
 		const ujian = await prisma.ujian.findUnique({
 			where: { id: data.ujianId },
-			select: { ipRange: true },
+			select: {
+				ipRange: true, beginAt: true, endAt: true,
+				waktuKhusus: { where: { pesertaId: caller.id } },
+			},
 		});
+		if (ujian) {
+			const umum = { beginAt: toNumber(ujian.beginAt), endAt: toNumber(ujian.endAt) };
+			const jadwal = jadwalPribadi(umum, ujian.waktuKhusus.map(mapWaktuKhusus)[0]);
+			if (!isExamAvailable(jadwal)) {
+				const belum = getExamAvailabilityStatus(jadwal) === "upcoming";
+				return { ok: false as const, error: belum ? "Ujian belum dimulai" : "Ujian sudah berakhir" };
+			}
+		}
 		if (ujian?.ipRange) {
 			const ip = getClientIp();
 			if (!ipInRanges(ip, ujian.ipRange)) {

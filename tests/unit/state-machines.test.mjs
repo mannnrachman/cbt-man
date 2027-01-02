@@ -48,21 +48,11 @@ test("session lifecycle declares exactly the persisted states and legal transiti
   assert.equal(isSessionTerminal("sedang"), false);
 });
 
-test("a running session is resumable only while session and exam windows are open", () => {
-  const ujian = { endAt: undefined };
-  assert.equal(isSessionResumable({ status: "sedang", endsAt: NOW + 60_000 }, ujian, NOW), true);
-  assert.equal(isSessionResumable({ status: "sedang", endsAt: NOW - 1 }, ujian, NOW), false, "session deadline passed");
-  assert.equal(isSessionResumable({ status: "sedang", endsAt: undefined }, ujian, NOW), false, "no session deadline");
-  assert.equal(isSessionResumable({ status: "selesai", endsAt: NOW + 60_000 }, ujian, NOW), false);
-  assert.equal(
-    isSessionResumable({ status: "sedang", endsAt: NOW + 60_000 }, { endAt: NOW - 1 }, NOW),
-    false,
-    "exam window closed",
-  );
-  assert.equal(
-    isSessionResumable({ status: "sedang", endsAt: NOW + 60_000 }, { endAt: NOW + 60_000 }, NOW),
-    true,
-  );
+test("a running session is resumable only until its own deadline, which may lie beyond the exam schedule", () => {
+  assert.equal(isSessionResumable({ status: "sedang", endsAt: NOW + 60_000 }, NOW), true);
+  assert.equal(isSessionResumable({ status: "sedang", endsAt: NOW - 1 }, NOW), false, "session deadline passed");
+  assert.equal(isSessionResumable({ status: "sedang", endsAt: undefined }, NOW), false, "no session deadline");
+  assert.equal(isSessionResumable({ status: "selesai", endsAt: NOW + 60_000 }, NOW), false);
 });
 
 test("exam lifecycle is draft -> published and published locks the editor", () => {

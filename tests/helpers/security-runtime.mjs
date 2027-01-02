@@ -70,7 +70,7 @@ export function database() {
   const directory = mkdtempSync(join(tmpdir(), "cbt-security-test-"));
   copyFileSync(source, join(directory, "test.db"));
   const url = `file:${join(directory, "test.db")}`;
-  const prisma = new PrismaClient({ adapter: createSqliteAdapter(url) });
+  const prisma = new PrismaClient({ adapter: createSqliteAdapter(url), omit: { ujian: { soalBeku: true } } });
   return { prisma, async close() {
     await prisma.$disconnect();
     rmSync(directory, { recursive: true, force: true });

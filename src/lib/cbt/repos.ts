@@ -34,6 +34,7 @@ import type {
 	MataKuliah,
 	PenawaranMataKuliah,
 	PublicExamSchedule,
+	WaktuKhusus,
 } from "./types";
 
 type Snapshot = Awaited<ReturnType<typeof getCbtSnapshot>>;
@@ -81,6 +82,7 @@ const cache = {
 	ujian: [] as Ujian[],
 	token: [] as TokenUjian[],
 	sesi: [] as SesiSnapshot[],
+	waktuKhusus: [] as WaktuKhusus[],
 	config: {
 		appName: "CBT-MAN",
 		appLogo: "",
@@ -122,6 +124,7 @@ function applySnapshot(snapshot: Snapshot) {
 	cache.ujian = snapshot.ujian;
 	cache.token = snapshot.token;
 	cache.sesi = snapshot.sesi;
+	cache.waktuKhusus = snapshot.waktuKhusus;
 	cache.config = snapshot.config;
 }
 
@@ -504,6 +507,11 @@ const { all, byId, remove, flush } = createRepo(
 	},
 );
 export const sesiRepo = { all, byId, remove, flush };
+
+/** Hanya dibaca; diubah server lewat beriWaktuKhususServer. */
+export function waktuKhususPeserta(ujianId: string, pesertaId: string): WaktuKhusus | undefined {
+	return cache.waktuKhusus.find((item) => item.ujianId === ujianId && item.pesertaId === pesertaId);
+}
 
 let bankIndex: { source: Soal[]; byId: Map<string, Soal> } | undefined;
 

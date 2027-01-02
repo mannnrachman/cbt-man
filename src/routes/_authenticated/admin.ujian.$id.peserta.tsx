@@ -1,14 +1,19 @@
 import { createFileRoute, Link, useParams } from "@tanstack/react-router";
-import { ujianRepo, usersRepo, unitAkademikRepo, penawaranRepo, sesiRepo, deleteAllExamSessions, esaiBelumDinilai } from "@/lib/cbt/repos";
+import { ujianRepo, usersRepo, unitAkademikRepo, penawaranRepo, sesiRepo, deleteAllExamSessions, esaiBelumDinilai, waktuKhususPeserta } from "@/lib/cbt/repos";
 import { statusNilai } from "@/lib/cbt/scoring";
+import { labelWaktuKhusus } from "@/lib/cbt/time";
+import { isExamManagerRole } from "@/lib/cbt/roles";
+import { useAuthStore } from "@/lib/cbt/auth-store";
 import { CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { ArrowLeft, Printer, Search, Trash2, RotateCcw, Clock, CheckCircle2 } from "lucide-react";
+import { ArrowLeft, Printer, Search, Trash2, RotateCcw, CalendarClock, Clock, CheckCircle2 } from "lucide-react";
 import { useState } from "react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { AdminPage, AdminPageContent, AdminPageHeader } from "@/components/cbt/AdminPage";
 import { ConfirmDialog } from "@/components/cbt/ConfirmDialog";
+import { WaktuKhususDialog } from "@/components/cbt/WaktuUjianDialog";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/_authenticated/admin/ujian/$id/peserta")({
@@ -23,6 +28,9 @@ function PesertaUjian() {
   const [deleteSessionId, setDeleteSessionId] = useState<string | null>(null);
   const [deleteAllOpen, setDeleteAllOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [dipilih, setDipilih] = useState<ReadonlySet<string>>(new Set());
+  const [waktuOpen, setWaktuOpen] = useState(false);
+  const role = useAuthStore((s) => s.user?.role);
   const [sesis, setSesis] = useState(() => sesiRepo.all().filter((s) => s.ujianId === id));
 
   function refresh() {
@@ -50,6 +58,21 @@ function PesertaUjian() {
     }
     return true;
   });
+
+  const sesiPeserta = new Map(sesis.map((s) => [s.pesertaId, s]));
+  const bolehWaktu = ujian.status === "published" && !!role && (role === "super_admin" || isExamManagerRole(role));
+  const dapatDipilih = peserta.filter((p) => sesiPeserta.get(p.id)?.status !== "selesai");
+  // Pilihan yang tersembunyi oleh filter tidak ikut diproses.
+  const terpilih = dapatDipilih.filter((p) => dipilih.has(p.id));
+
+  function pilih(ids: string[], checked: boolean) {
+    const next = new Set(dipilih);
+    for (const item of ids) {
+      if (checked) next.add(item);
+      else next.delete(item);
+    }
+    setDipilih(next);
+  }
 
   async function handleDeleteSingleSession() {
     if (!deleteSessionId) return;
@@ -165,23 +188,54 @@ function PesertaUjian() {
 
       <AdminPageContent className="p-0">
         <CardContent className="p-0">
+          {bolehWaktu && (
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b p-4">
+              <p className="text-label text-muted-foreground" role="status">
+                {terpilih.length > 0 ? `${terpilih.length} peserta dipilih` : "Pilih peserta untuk menambah waktu atau memberi jam susulan."}
+              </p>
+              <Button size="sm" variant="outline" disabled={terpilih.length === 0} onClick={() => setWaktuOpen(true)}>
+                <CalendarClock className="mr-1.5 h-4 w-4" /> Beri Waktu Khusus
+              </Button>
+            </div>
+          )}
           <div className="overflow-x-auto">
           <table className="min-w-[760px] w-full text-sm">
             <thead className="border-b bg-muted/40 text-left text-label text-muted-foreground">
               <tr>
+                {bolehWaktu && (
+                  <th className="w-12 p-4">
+                    <Checkbox
+                      aria-label="Pilih semua peserta"
+                      disabled={dapatDipilih.length === 0}
+                      checked={terpilih.length > 0 && terpilih.length === dapatDipilih.length}
+                      onCheckedChange={(checked) => pilih(dapatDipilih.map((p) => p.id), checked === true)}
+                    />
+                  </th>
+                )}
                 <th className="w-14 p-4">#</th>
                 <th className="p-4">Username</th>
                 <th className="p-4">Nama</th>
                 <th className="p-4">Unit</th>
                 <th className="p-4">Status Sesi</th>
+                <th className="p-4">Waktu Khusus</th>
                 <th className="p-4 text-center">Aksi</th>
               </tr>
             </thead>
             <tbody>
               {peserta.map((p, i) => {
-                const session = sesis.find((s) => s.pesertaId === p.id);
+                const session = sesiPeserta.get(p.id);
                 return (
                   <tr key={p.id} className="border-b last:border-0 hover:bg-muted/30">
+                    {bolehWaktu && (
+                      <td className="p-4">
+                        <Checkbox
+                          aria-label={`Pilih ${p.namaLengkap}`}
+                          disabled={session?.status === "selesai"}
+                          checked={dipilih.has(p.id) && session?.status !== "selesai"}
+                          onCheckedChange={(checked) => pilih([p.id], checked === true)}
+                        />
+                      </td>
+                    )}
                     <td className="p-4 text-muted-foreground">{i + 1}</td>
                     <td className="p-4 font-mono text-label">{p.username}</td>
                     <td className="p-4 font-medium">{p.namaLengkap}</td>
@@ -203,6 +257,9 @@ function PesertaUjian() {
                         </span>
                       )}
                     </td>
+                    <td className="p-4 text-label tabular-nums">
+                      {labelWaktuKhusus(session, waktuKhususPeserta(id, p.id)) ?? "-"}
+                    </td>
                     <td className="p-4 text-center">
                       {session ? (
                         <Button
@@ -223,7 +280,7 @@ function PesertaUjian() {
               })}
               {peserta.length === 0 && (
                 <tr>
-                  <td colSpan={6} className="p-6 text-center text-muted-foreground">
+                  <td colSpan={bolehWaktu ? 8 : 7} className="p-6 text-center text-muted-foreground">
                     Tidak ada peserta untuk ujian ini.
                   </td>
                 </tr>
@@ -233,6 +290,20 @@ function PesertaUjian() {
           </div>
         </CardContent>
       </AdminPageContent>
+
+      <WaktuKhususDialog
+        open={waktuOpen}
+        ujian={ujian}
+        peserta={terpilih.map((p) => ({
+          id: p.id, nama: p.namaLengkap, sedang: sesiPeserta.get(p.id)?.status === "sedang",
+        }))}
+        onBatal={() => setWaktuOpen(false)}
+        onSelesai={() => {
+          setWaktuOpen(false);
+          setDipilih(new Set());
+          refresh();
+        }}
+      />
 
       <ConfirmDialog
         open={!!deleteSessionId}

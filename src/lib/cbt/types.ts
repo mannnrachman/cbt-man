@@ -205,6 +205,16 @@ export const TokenClaimSchema = z.object({
 });
 export type TokenClaim = z.infer<typeof TokenClaimSchema>;
 
+/** Jam masuk sendiri untuk satu peserta, di luar jadwal umum ujian. */
+export const WaktuKhususSchema = z.object({
+	id: z.string(),
+	ujianId: z.string(),
+	pesertaId: z.string(),
+	beginAt: z.number(),
+	endAt: z.number(),
+});
+export type WaktuKhusus = z.infer<typeof WaktuKhususSchema>;
+
 // ---------------- Sesi & Hasil ----------------
 export const JawabanSesiSchema = z.object({
 	soalId: z.string(),
@@ -224,6 +234,7 @@ export const SesiUjianSchema = z.object({
 	mulaiAt: z.number().optional(),
 	selesaiAt: z.number().optional(),
 	endsAt: z.number().optional(),
+	tambahanMenit: z.number().int().default(0),
 	soalIds: z.array(z.string()).default([]),
 	soalSnapshot: z.array(SoalSchema).default([]),
 	jawabanOrder: z.record(z.string(), z.array(z.string())).default({}),

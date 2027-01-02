@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { AppConfig, Modul, NavKey, Soal, SesiSnapshot, SesiUjian, TokenUjian, Topik, Ujian, User, UnitAkademik, TahunAkademik, Semester, MataKuliah, PenawaranMataKuliah } from "@/lib/cbt/types";
+import type { AppConfig, Modul, NavKey, Soal, SesiSnapshot, SesiUjian, TokenUjian, Topik, Ujian, User, WaktuKhusus, UnitAkademik, TahunAkademik, Semester, MataKuliah, PenawaranMataKuliah } from "@/lib/cbt/types";
 import { prisma } from "@/lib/server/db/prisma";
 import { parseJson, toNumber } from "@/lib/server/db/json";
 
@@ -16,6 +16,7 @@ export type Snapshot = {
 	ujian: Ujian[];
 	token: TokenUjian[];
 	sesi: SesiSnapshot[];
+	waktuKhusus: WaktuKhusus[];
 	config: AppConfig;
 };
 
@@ -41,6 +42,7 @@ export type SnapshotRows = {
 	ujian: Awaited<ReturnType<typeof prisma.ujian.findMany>>;
 	token: Awaited<ReturnType<typeof prisma.tokenUjian.findMany>>;
 	sesi: Awaited<ReturnType<typeof prisma.sesiUjian.findMany>>;
+	waktuKhusus: Awaited<ReturnType<typeof prisma.waktuKhusus.findMany>>;
 	config: Awaited<ReturnType<typeof prisma.appConfig.findUnique>>;
 };
 
@@ -208,6 +210,7 @@ export function mapSesi(
 		mulaiAt: toNumber(row.mulaiAt),
 		selesaiAt: toNumber(row.selesaiAt),
 		endsAt: toNumber(row.endsAt),
+		tambahanMenit: row.tambahanMenit,
 		soalIds: parseJson(row.soalIds, []),
 		soalSnapshot: parseJson(row.soalSnapshot, []),
 		jawabanOrder: parseJson(row.jawabanOrder, {}),
@@ -219,6 +222,12 @@ export function mapSesi(
 		gradedBy: row.gradedBy ?? undefined,
 		createdAt: Number(row.createdAt),
 	};
+}
+
+export function mapWaktuKhusus(
+	row: Awaited<ReturnType<typeof prisma.waktuKhusus.findMany>>[number],
+): WaktuKhusus {
+	return { ...row, beginAt: Number(row.beginAt), endAt: Number(row.endAt) };
 }
 
 export function buildConfig(config: SnapshotRows["config"]): AppConfig {

@@ -12,13 +12,14 @@ import {
 	TableCell,
 } from "@/components/ui/table";
 import { useAuthStore } from "@/lib/cbt/auth-store";
-import { getExamAvailabilityStatus } from "@/lib/cbt/availability";
+import { getExamAvailabilityStatus, jadwalPribadi } from "@/lib/cbt/availability";
 import {
 	PARTICIPANT_EXAM_VIEW_LABELS,
+	isSessionResumable,
 	participantExamView,
 	participantExamViewTone,
 } from "@/lib/cbt/state-machines";
-import { refreshRepos, sesiRepo, ujianRepo } from "@/lib/cbt/repos";
+import { refreshRepos, sesiRepo, ujianRepo, waktuKhususPeserta } from "@/lib/cbt/repos";
 import { serverNow } from "@/lib/cbt/server-clock";
 import { useMemo, useState } from "react";
 import { RichView } from "@/components/cbt/RichEditor";
@@ -35,8 +36,11 @@ function PesertaDashboard() {
 
 	const sortedUjian = useMemo(() => {
 		// Server hanya mengirim ujian yang boleh dibuka peserta ini (pesertaSnapshot).
-		const raw = ujianRepo.all();
 		const now = serverNow();
+		const raw = ujianRepo.all().map((u) => ({
+			...u,
+			...jadwalPribadi(u, waktuKhususPeserta(u.id, user.id), now),
+		}));
 		const sesi = sesiRepo.all().filter((s) => s.pesertaId === user.id);
 
 		const filtered = raw.filter((u) => u.nama.toLowerCase().includes(searchQuery.toLowerCase()));
@@ -121,6 +125,8 @@ function PesertaDashboard() {
 								const selesai = status === "selesai";
 								const availability = getExamAvailabilityStatus(u, serverNow());
 								const isStartable = availability === "active" || availability === "open";
+								// Waktu khusus dapat melewati jadwal, jadi sesi yang berjalan dinilai dari batasnya sendiri.
+								const bisaLanjut = !!s && isSessionResumable(s, serverNow());
 								const examView = participantExamView(u, s, serverNow());
 								const opensAt = u.beginAt
 									? new Date(Number(u.beginAt)).toLocaleString("id-ID", { dateStyle: "long", timeStyle: "short", timeZone: "Asia/Jakarta" })
@@ -155,7 +161,7 @@ function PesertaDashboard() {
 												<Button asChild variant="outline" size="sm">
 													<Link to="/peserta/ujian/$id/hasil" params={{ id: u.id }}>Lihat hasil</Link>
 												</Button>
-											) : isStartable ? (
+											) : isStartable || bisaLanjut ? (
 												<Button asChild size="sm">
 													<Link to="/peserta/ujian/$id" params={{ id: u.id }}>
 														{status === "sedang" ? "Lanjutkan ujian" : "Mulai ujian"}
