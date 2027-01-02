@@ -49,8 +49,14 @@ async function normalizeCatastrophicSsrResponse(response: Response): Promise<Res
   });
 }
 
+// Harus selesai sebelum permintaan pertama, supaya tidak ada unggahan yang masuk ke folder yang salah.
+const siap = import("./lib/server/files/functions")
+  .then((files) => files.recoverFileRestore())
+  .catch((error) => console.error("Sisa pemulihan backup gagal diperiksa", error));
+
 async function handle(request: Request, nonce: string): Promise<Response> {
   try {
+    await siap;
     const handler = await getServerEntry();
     const response = await handler.fetch(request, { context: { nonce } });
     return await normalizeCatastrophicSsrResponse(response);

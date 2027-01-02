@@ -106,6 +106,8 @@ Isi dengan jumlah proxy di depan aplikasi yang menulis `X-Forwarded-For` (satu n
 
 Jangan menaikkan nilai melebihi jumlah proxy, dan pastikan port aplikasi hanya dapat dibuka oleh proxy. Dalam kedua keadaan itu peserta dapat memalsukan IP.
 
+Proxy juga harus meneruskan `Host` asli (nginx: `proxy_set_header Host $host;`); tanpa itu pemulihan backup ditolak (403).
+
 Satu ruangan dapat keluar lewat satu IP yang sama (NAT). Batas IP ujian hanya membuktikan jaringan, bukan komputer atau orangnya, dan batas percobaan login per IP berlaku untuk seluruh ruangan itu.
 
 ### Header keamanan

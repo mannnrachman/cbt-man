@@ -13,7 +13,7 @@ import { useState, type ReactNode } from "react";
 import { Toaster } from "@/components/ui/sonner";
 import { APPEARANCE_INIT_SCRIPT } from "@/lib/cbt/theme-store";
 import { getZonaWaktuServer } from "@/lib/server/snapshot/functions";
-import { aturZona } from "@/lib/cbt/time";
+import { aturZona, zonaSekarang } from "@/lib/cbt/time";
 import appCss from "../styles.css?url";
 
 function NotFoundComponent() {
@@ -113,8 +113,8 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       },
     ],
   }),
-  // Tanpa zona, halaman tetap dapat dibuka dengan zona bawaan; galat databasenya dilaporkan halaman itu sendiri.
-  loader: async () => aturZona(await getZonaWaktuServer().catch(() => undefined)),
+  // Bila gagal, zona yang sedang dipakai tetap berlaku; galat databasenya dilaporkan halaman itu sendiri.
+  loader: async () => aturZona(await getZonaWaktuServer().catch(zonaSekarang)),
   staleTime: Infinity,
   shellComponent: RootShell,
   component: RootComponent,

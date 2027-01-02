@@ -90,3 +90,21 @@ test("Dockerfile demo seed does not force NODE_ENV=development", () => {
   assert.match(dockerfile, /npm run prisma:seed/);
   assert.doesNotMatch(dockerfile, /NODE_ENV=development/);
 });
+
+test("an account that appears while the seed is being prepared is not wiped", async () => {
+  const { addUser, adminRuntime } = await import("../helpers/admin-runtime.mjs");
+  const { load } = await import("../helpers/security-runtime.mjs");
+  const rt = adminRuntime();
+  try {
+    const auth = load("src/lib/server/db/auth.ts", {
+      "./prisma": { prisma: rt.prisma }, "../repos/mappers": rt.mappers, "./session": {},
+      "./seed-shared.mjs": await import("../../src/lib/server/db/seed-shared.mjs"),
+      "@/lib/cbt/hash": { hashPassword: async () => {
+        if ((await rt.prisma.user.count()) === 0) await addUser(rt.prisma, "pulih", "super_admin");
+        return "hash";
+      } },
+    });
+    await auth.seedIfNeeded();
+    assert.deepEqual((await rt.prisma.user.findMany()).map((user) => user.id), ["pulih"]);
+  } finally { await rt.close(); }
+});

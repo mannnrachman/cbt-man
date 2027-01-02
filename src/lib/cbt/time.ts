@@ -30,6 +30,8 @@ let TIME_ZONE = ZONA_BAWAAN;
 let pembaca = pembacaZona(TIME_ZONE);
 export let ZONA = tulisanZona(TIME_ZONE);
 
+export const zonaSekarang = () => TIME_ZONE;
+
 /** Berlaku untuk seluruh tab, atau seluruh proses server. Nama yang tidak dikenal memakai zona bawaan. */
 export function aturZona(nama: string | null | undefined): string {
   const baru = nama && zonaSah(nama) ? nama : ZONA_BAWAAN;

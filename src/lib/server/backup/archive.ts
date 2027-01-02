@@ -384,8 +384,8 @@ export async function restoreBackup(
 					tx, rows, config!, sections.has("tahunAkademik") && sections.has("semester"),
 					sections.has("tokenClaims"),
 				);
-				if (sections.has("files")) await promoteFileRestore(plan);
-				const completed = await writeAuditLog({ ...entry, details: JSON.stringify({ phase: "succeeded" }) }, tx);
+				const folder = sections.has("files") ? await promoteFileRestore(plan) : {};
+				const completed = await writeAuditLog({ ...entry, details: JSON.stringify({ phase: "succeeded", ...folder }) }, tx);
 				if (!completed.ok) throw new Error(completed.error);
 			}, { maxWait: 60_000, timeout: 30 * 60_000 });
 		} catch (error) {

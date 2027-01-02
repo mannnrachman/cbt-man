@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getRequestHeaders } from "@tanstack/start-server-core";
 import { getClientIp } from "@/lib/cbt/cidr";
-import { checkRateLimit, clearRateLimit, recordRateLimit } from "@/lib/cbt/rate-limit";
+import { clearRateLimit, recordRateLimit, reserveRateLimit } from "@/lib/cbt/rate-limit";
 import { verifyPassword } from "@/lib/cbt/hash";
 import { publicUser } from "../repos/mappers";
 import { prisma } from "../db/prisma";
@@ -18,6 +18,37 @@ import {
 import { seedIfNeeded } from "../db/auth";
 import { writeAuditLog } from "../db/audit";
 
+async function periksaLogin(data: { username: string; password: string }, ip: string, username: string) {
+	const user = await prisma.user.findUnique({
+		where: { username: data.username },
+	});
+	const invalidCreds = { ok: false as const, error: "Username atau password salah" };
+	const passwordCocok = !!user && (await verifyPassword(data.password, user.passwordHash));
+	if (!passwordCocok || !user.aktif) {
+		recordRateLimit(ip, "login:ip");
+		recordRateLimit(username, "login:user");
+		// Hanya pemilik password yang diberi tahu, supaya orang lain tidak dapat menebak akun yang ada.
+		if (passwordCocok) return { ok: false as const, error: "Akun dinonaktifkan" };
+		return invalidCreds;
+	}
+
+	clearRateLimit(ip, "login:ip");
+	clearRateLimit(username, "login:user");
+	const fp = await getDeviceFingerprint(ip);
+	const ua = getRequestHeaders().get("user-agent") ?? "";
+	const audit = await writeAuditLog({
+		userId: user.id,
+		userRole: user.role,
+		action: "auth.login",
+		entity: "session",
+		details: JSON.stringify({ ip }),
+	});
+	if (!audit.ok) return { ok: false as const, error: audit.error };
+	const token = await createSession(user.id, ua, fp);
+	setSessionCookie(token);
+	return { ok: true as const, user: publicUser(user) };
+}
+
 export const loginServer = createServerFn({ method: "POST" })
 	.validator(
 		z.object({ username: z.string().min(1), password: z.string().min(1) }),
@@ -26,43 +57,16 @@ export const loginServer = createServerFn({ method: "POST" })
 		await seedIfNeeded();
 		const ip = getClientIp();
 		const username = data.username.toLowerCase();
-		const ipCheck = checkRateLimit(ip, "login:ip", { record: false });
-		if (!ipCheck.ok) {
-			return { ok: false as const, error: ipCheck.error };
+		const jatah = await reserveRateLimit([
+			{ identifier: ip, prefix: "login:ip" },
+			{ identifier: username, prefix: "login:user" },
+		]);
+		if (!jatah.ok) return { ok: false as const, error: jatah.error };
+		try {
+			return await periksaLogin(data, ip, username);
+		} finally {
+			jatah.release();
 		}
-		const userCheck = checkRateLimit(username, "login:user", { record: false });
-		if (!userCheck.ok) {
-			return { ok: false as const, error: userCheck.error };
-		}
-
-		const user = await prisma.user.findUnique({
-			where: { username: data.username },
-		});
-		const invalidCreds = { ok: false as const, error: "Username atau password salah" };
-		const passwordCocok = !!user && (await verifyPassword(data.password, user.passwordHash));
-		if (!passwordCocok || !user.aktif) {
-			recordRateLimit(ip, "login:ip");
-			recordRateLimit(username, "login:user");
-			// Hanya pemilik password yang diberi tahu, supaya orang lain tidak dapat menebak akun yang ada.
-			if (passwordCocok) return { ok: false as const, error: "Akun dinonaktifkan" };
-			return invalidCreds;
-		}
-
-		clearRateLimit(ip, "login:ip");
-		clearRateLimit(username, "login:user");
-		const fp = await getDeviceFingerprint(ip);
-		const ua = getRequestHeaders().get("user-agent") ?? "";
-		const audit = await writeAuditLog({
-			userId: user.id,
-			userRole: user.role,
-			action: "auth.login",
-			entity: "session",
-			details: JSON.stringify({ ip }),
-		});
-		if (!audit.ok) return { ok: false as const, error: audit.error };
-		const token = await createSession(user.id, ua, fp);
-		setSessionCookie(token);
-		return { ok: true as const, user: publicUser(user) };
 	});
 
 export const validateSessionServer = createServerFn({ method: "POST" }).handler(

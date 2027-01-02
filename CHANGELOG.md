@@ -45,6 +45,10 @@ Format ini mengikuti prinsip [Keep a Changelog](https://keepachangelog.com/id/1.
 
 ### Fixed
 
+- Login serentak dari satu ruangan tidak pernah ditolak selama passwordnya benar, dan batas percobaan salah kini berlaku tepat juga untuk percobaan yang datang bersamaan.
+- Bila server mati di tengah pemulihan backup atau reset, file unggahan disesuaikan kembali dengan databasenya saat server dimulai. File yang asalnya tidak pasti tidak pernah dihapus.
+- Jam tidak lagi berpindah ke zona bawaan saat satu permintaan gagal, misalnya di layar pantau ujian.
+- Staf yang semua menunya dimatikan kini melihat keterangan dan tombol keluar, bukan halaman yang terus memuat.
 - Hak akses topik untuk staf yang dibatasi mata kuliah kini hanya menambah atau mengurangi topik yang dipilih, dan halaman Hak Akses Role menampilkan akses yang sebenarnya.
 - "Terapkan token ke semua ujian" kini juga berlaku untuk kode acak, melewati ujian yang sudah berakhir, dan menyebut jumlah ujian yang menerima token.
 - Setiap layar ujian hanya menyimpan soal yang diubah di layar itu, jadi tab lama atau kiriman yang terlambat tidak lagi menghapus jawaban lain.

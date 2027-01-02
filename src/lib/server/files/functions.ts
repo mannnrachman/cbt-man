@@ -585,13 +585,18 @@ export type FileRestorePlan = {
   previousDir?: string;
 };
 
+const STAGE_PREFIX = ".uploads-restore-";
+const PREVIOUS = "uploads.previous";
+/** Pemulihan dibatasi 30 menit untuk unggahan dan 30 menit untuk transaksinya. */
+const UMUR_SISA_PEMULIHAN = 24 * 60 * 60_000;
+
 export async function stageFileRestore(
   data: Iterable<unknown> | AsyncIterable<unknown>,
 ): Promise<FileRestorePlan> {
   const [{ mkdir, mkdtemp, rm, writeFile }, { dirname, join }] = await Promise.all([fsApi(), pathApi()]);
   const baseDir = await resolveUploadsDir();
   await mkdir(baseDir, { recursive: true });
-  const stageDir = await mkdtemp(join(dirname(baseDir), ".uploads-restore-"));
+  const stageDir = await mkdtemp(join(dirname(baseDir), STAGE_PREFIX));
   const ids = new Set<string>();
   try {
     for await (const entry of data) {
@@ -615,14 +620,77 @@ export async function stageFileRestore(
   }
 }
 
-export async function promoteFileRestore(plan: FileRestorePlan): Promise<void> {
-  const { rename, rm } = await fsApi();
-  const previousDir = `${plan.baseDir}.previous`;
-  await rm(previousDir, { recursive: true, force: true });
+/**
+ * Kembaliannya wajib ditulis ke audit log di transaksi yang sama: bila server mati di antara penukaran
+ * folder dan commit, `recoverFileRestore` tahu dari sana folder mana yang benar.
+ */
+export async function promoteFileRestore(plan: FileRestorePlan): Promise<{ folderFile: string }> {
+  const [{ rename }, { basename }] = await Promise.all([fsApi(), pathApi()]);
+  const folderFile = basename(plan.stageDir);
+  const previousDir = `${plan.baseDir}.previous-${Date.now()}-${folderFile.slice(STAGE_PREFIX.length)}`;
   await rename(plan.baseDir, previousDir);
   plan.previousDir = previousDir;
   await rename(plan.stageDir, plan.baseDir);
+  return { folderFile };
 }
+
+/**
+ * Membereskan pemulihan yang terputus. Hanya dipanggil saat server dimulai, sebelum ada permintaan.
+ * Bila tidak pasti folder mana yang benar, keduanya dibiarkan dan dicatat di log server.
+ * Khusus server: berkas ini juga dimuat browser.
+ */
+export const recoverFileRestore = createServerOnlyFn(async (): Promise<void> => {
+  const [{ readdir, rename, rm, stat }, { dirname, join }, baseDir] = await Promise.all([
+    fsApi(),
+    pathApi(),
+    resolveUploadsDir(),
+  ]);
+  const dataDir = dirname(baseDir);
+  const entries = await readdir(dataDir).catch(() => [] as string[]);
+
+  for (const name of entries.filter((entry) => entry.startsWith(PREVIOUS))) {
+    const previousDir = join(dataDir, name);
+    try {
+      const current = await stat(baseDir).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === "ENOENT") return null;
+        throw error;
+      });
+      if (!current) {
+        await rename(previousDir, baseDir);
+        console.warn(`Folder unggahan dikembalikan dari ${name} setelah pemulihan yang terputus.`);
+        continue;
+      }
+      // Versi lama memakai nama tanpa waktu dan ID, jadi asalnya tidak dapat dipastikan.
+      const [, waktu, id] = /^-(\d+)-([A-Za-z0-9]+)$/.exec(name.slice(PREVIOUS.length)) ?? [];
+      const folderFile = `${STAGE_PREFIX}${id}`;
+      const selesai = id && (await prisma.auditLog.findFirst({
+        where: { entity: "backup", details: { contains: JSON.stringify({ folderFile }).slice(1, -1) } },
+        select: { id: true },
+      }));
+      if (selesai) {
+        await rm(previousDir, { recursive: true, force: true });
+      } else if (id && Math.floor(current.mtimeMs) <= Number(waktu)) {
+        // Databasenya batal berubah, dan folder baru belum bertambah isi sejak ditukar.
+        await rename(baseDir, join(dataDir, folderFile));
+        await rename(previousDir, baseDir);
+        console.warn(`Folder unggahan dikembalikan dari ${name} karena pemulihan terputus sebelum selesai.`);
+      } else {
+        console.warn(`${previousDir} dibiarkan: isinya mungkin file lama yang masih diperlukan. Bandingkan dengan ${baseDir} sebelum menghapusnya.`);
+      }
+    } catch (error) {
+      console.error(`${previousDir} gagal diperiksa dan dibiarkan`, error);
+    }
+  }
+
+  for (const name of entries.filter((entry) => entry.startsWith(STAGE_PREFIX))) {
+    const stageDir = join(dataDir, name);
+    try {
+      if (Date.now() - (await stat(stageDir)).mtimeMs > UMUR_SISA_PEMULIHAN) await rm(stageDir, { recursive: true, force: true });
+    } catch (error) {
+      console.error(`${stageDir} gagal dihapus`, error);
+    }
+  }
+});
 
 export async function rollbackFileRestore(plan: FileRestorePlan): Promise<void> {
   const { rm, rename } = await fsApi();
