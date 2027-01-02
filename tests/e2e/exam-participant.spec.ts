@@ -322,6 +322,28 @@ test("reloading the exam page is not counted as leaving it", async ({ page }) =>
   expect((await row(id))?.pelanggaran).toBe(0);
 });
 
+test("time added after the countdown ended brings a reloaded result page back to the questions", async ({ page }) => {
+  const id = await seedExam();
+  await seedSession(id);
+  await login(page, id);
+  await db.sesiUjian.update({ where: { id }, data: { endsAt: BigInt(Date.now() + 8_000) } });
+  await page.goto(`/peserta/ujian/${id}/kerjakan`);
+  await expect(page.getByText("Soal pilihan")).toBeVisible();
+  await page.waitForURL(/\/hasil$/, { timeout: 30_000 });
+  const closed = await row(id);
+  expect(closed?.status).toBe("selesai");
+  expect(closed?.selesaiAt).toBe(closed?.endsAt);
+
+  await page.goto("about:blank");
+  await db.sesiUjian.update({
+    where: { id },
+    data: { status: "sedang", selesaiAt: null, skorTotal: null, maxSkor: null, endsAt: BigInt(Date.now() + 10 * MINUTE) },
+  });
+  await page.goto(`/peserta/ujian/${id}/hasil`);
+  await page.waitForURL(/\/kerjakan$/, { timeout: 8_000 });
+  await expect(page.getByText("Soal pilihan")).toBeVisible();
+});
+
 test("a session closed during an outage returns to the questions with its unsent answers once time is added", async ({
   context,
   page,
