@@ -48,6 +48,7 @@ export function stripHtml(html: string): string {
 import type { Soal, TipeSoal, Kesulitan } from "./types.ts";
 import { MAKS_SOAL_IMPOR } from "./batas.ts";
 import { masalahSoal, type BarisImpor } from "./impor-soal.ts";
+import { htmlImpor, plainText, sanitizeHtml, sanitizeSoal } from "./sanitize.ts";
 import { uid } from "./storage.ts";
 
 type BarisExcel = Record<string, unknown>;
@@ -55,7 +56,8 @@ type BarisExcel = Record<string, unknown>;
 /** Lembar pertama sebagai baris, dengan nilai seperti yang terlihat di Excel (50%, bukan 0,5). */
 export function bacaLembarSoal(data: ArrayBuffer | Uint8Array): { baris: BarisExcel[]; lembar: string; lembarLain: string[]; terpotong: boolean } {
   // Format lama memakai sekitar enam baris per soal.
-  const wb = XLSX.read(data, { sheetRows: MAKS_SOAL_IMPOR * 10 });
+  // Tanpa dateNF, tanggal pendek Excel selalu dibaca dengan urutan bulan/hari.
+  const wb = XLSX.read(data, { sheetRows: MAKS_SOAL_IMPOR * 10, dateNF: "dd/mm/yyyy" });
   const [lembar, ...lembarLain] = wb.SheetNames;
   const sheet = wb.Sheets[lembar];
   return {
@@ -117,6 +119,15 @@ function bacaGambar(nilai: string, imageMap: Record<string, string>, masalah: st
   return "";
 }
 
+/** Isi sel sebagai HTML; format tanpa isi, misalnya `<br>` saja, dilaporkan karena akan tampil kosong. */
+function bacaIsi(teks: string, masalah: string[]): string {
+  const html = sanitizeHtml(htmlImpor(teks));
+  if (teks && !plainText(html) && !html.includes("<img")) {
+    masalah.push(`Isi "${teks.slice(0, 40)}" terbaca sebagai format, jadi tampil kosong. Untuk menulis tag sebagai teks, ketik &lt; sebagai ganti <`);
+  }
+  return html;
+}
+
 const nomorBaris = (baris: BarisExcel, index: number) =>
   ((baris as { __rowNum__?: number }).__rowNum__ ?? index + 1) + 1;
 
@@ -124,7 +135,8 @@ function soalBaru(topikId: string, isi: Pick<Soal, "detail" | "tipe" | "kesulita
   return { id: uid("s_"), topikId, audioPlayOnce: false, createdAt: Date.now(), ...isi };
 }
 
-function hasilBaris(soal: Soal, nomor: number, masalah: string[]): BarisImpor {
+function hasilBaris(isi: Soal, nomor: number, masalah: string[]): BarisImpor {
+  const soal = sanitizeSoal(isi);
   const error = masalah.join("; ") || masalahSoal(soal) || undefined;
   return { soal, nomor, valid: !error, error };
 }
@@ -148,9 +160,10 @@ function barisHorizontal(rows: BarisExcel[], topikId: string, imageMap: Record<s
     const isiRaw = kolom(...KOLOM_SOAL);
     const gambar = bacaGambar(kolom("Gambar"), imageMap, masalah);
     if (!isiRaw && !kolom("Gambar")) masalah.push("Kolom Soal kosong");
+    const teksSoal = bacaIsi(isiRaw, masalah);
     const isi = gambar
-      ? `<div class="mb-4"><img src="${gambar}" alt="Gambar Soal" class="max-w-full h-auto rounded-md shadow-sm border border-slate-200 dark:border-slate-800" /></div>${isiRaw}`
-      : isiRaw;
+      ? `<div class="mb-4"><img src="${gambar}" alt="Gambar Soal" class="max-w-full h-auto rounded-md shadow-sm border border-slate-200 dark:border-slate-800" /></div>${teksSoal}`
+      : teksSoal;
     const kunciRaw = kolom(...KOLOM_KUNCI).replace(/^-$/, "").toUpperCase();
     const kesulitan = bacaTingkat(kolom(...KOLOM_TINGKAT), masalah);
 
@@ -243,8 +256,8 @@ function barisHorizontal(rows: BarisExcel[], topikId: string, imageMap: Record<s
       kesulitan,
       jawaban: tipe === "essay"
         ? []
-        : optionEntries.map((opt) => ({ id: uid("j_"), detail: opt.text, benar: correctLetters.includes(opt.letter) })),
-      pembahasan: kolom(...KOLOM_PEMBAHASAN),
+        : optionEntries.map((opt) => ({ id: uid("j_"), detail: bacaIsi(opt.text, masalah), benar: correctLetters.includes(opt.letter) })),
+      pembahasan: bacaIsi(kolom(...KOLOM_PEMBAHASAN), masalah),
     }), nomorBaris(r, index), masalah));
   });
   return out;
@@ -283,13 +296,14 @@ function barisVertikal(rows: BarisExcel[], topikId: string, imageMap: Record<str
     const nomor = nomorBaris(r, index);
     const jenis = kolom("Jenis").toUpperCase();
     const kode = kolom("Kode").toUpperCase();
-    const isi = kolom("Isi");
+    const isiRaw = kolom("Isi");
 
     if (jenis === "SOAL" || kode === "Q") {
       commitCurrentSoal();
       const masalah: string[] = [];
       const gambar = bacaGambar(kolom("Gambar"), imageMap, masalah);
-      if (!isi && !kolom("Gambar")) masalah.push("Isi pertanyaan kosong");
+      if (!isiRaw && !kolom("Gambar")) masalah.push("Isi pertanyaan kosong");
+      const isi = bacaIsi(isiRaw, masalah);
       kini = {
         nomor,
         masalah,
@@ -300,7 +314,7 @@ function barisVertikal(rows: BarisExcel[], topikId: string, imageMap: Record<str
           tipe: "pg",
           kesulitan: bacaTingkat(kolom(...KOLOM_TINGKAT), masalah),
           jawaban: [],
-          pembahasan: kolom("Pembahasan"),
+          pembahasan: bacaIsi(kolom("Pembahasan"), masalah),
         }),
       };
       return;
@@ -316,7 +330,8 @@ function barisVertikal(rows: BarisExcel[], topikId: string, imageMap: Record<str
     }
     const masalah: string[] = [];
     const gambar = bacaGambar(kolom("Gambar"), imageMap, masalah);
-    if (!isi && !kolom("Gambar")) masalah.push("isi jawaban kosong");
+    if (!isiRaw && !kolom("Gambar")) masalah.push("isi jawaban kosong");
+    const isi = bacaIsi(isiRaw, masalah);
     const status = kolom("Status Jawaban").toLowerCase();
     if (!["", "0", "1", "benar", "salah", "true", "false"].includes(status)) {
       masalah.push(`status jawaban "${status}" tidak dikenali. Isi 1 untuk benar atau 0 untuk salah`);

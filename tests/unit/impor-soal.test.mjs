@@ -5,6 +5,7 @@ import mammoth from "mammoth";
 import * as XLSX from "xlsx";
 import { bacaLembarSoal, kolomTidakDibaca, parseExcelSoalRows } from "../../src/lib/cbt/excel.ts";
 import { bacaBank, tandaiGanda } from "../../src/lib/cbt/impor-soal.ts";
+import { sanitizeSoal } from "../../src/lib/cbt/sanitize.ts";
 import { barisDokumen, parseWordSoal } from "../../src/lib/cbt/word-soal.ts";
 import { docx } from "../helpers/docx.mjs";
 import { examRuntime, topicSets } from "../helpers/exam-runtime.mjs";
@@ -136,6 +137,75 @@ test("repeated questions are named, in the file and against the topic", () => {
   assert.deepEqual(hasil.map((r) => r.valid), [true, false, false]);
   assert.match(hasil[1].error, /Sudah ada di topik ini/);
   assert.match(hasil[2].error, /Sama persis dengan nomor 2/);
+  // Impor Word yang lama menyimpan "&" dan ">" tanpa diubah menjadi entitas.
+  const [teks] = parseWordSoal(["1. R&D > x?"].map((item) => ({ teks: item })), "t1");
+  assert.match(tandaiGanda([teks], [{ ...teks.soal, id: "lama", detail: "R&D > x?" }])[0].error, /Sudah ada di topik ini/);
+});
+
+const isi = ({ soal: { detail, jawaban } }) => [detail, ...jawaban.map((j) => j.detail)];
+
+test("Word text is stored as typed, with its superscripts and literal tags", async () => {
+  const [banding, pangkat, tag] = await word([
+    "1. Jika x<y dan y<z & z>w maka?", "A. x<z", "B. x>z", "Jawaban: A", "",
+    { potongan: [["2. Hasil 10"], ["2", "superscript"], [" x H"], ["2", "subscript"], ["O?"]] },
+    { potongan: [["  A. 10"], ["5", "superscript"]] }, "B. 105", "Jawaban: A", "",
+    "3. Tag teks tebal selain &lt;b&gt;?", "A. <b>", "B. <br>", "Jawaban: A",
+  ]);
+  assert.deepEqual(isi(banding), ["Jika x&lt;y dan y&lt;z &amp; z&gt;w maka?", "x&lt;z", "x&gt;z"]);
+  assert.deepEqual(isi(pangkat), ["Hasil 10<sup>2</sup> x H<sub>2</sub>O?", "10<sup>5</sup>", "105"]);
+  assert.deepEqual(isi(tag), ["Tag teks tebal selain &amp;lt;b&amp;gt;?", "&lt;b&gt;", "&lt;br&gt;"]);
+  for (const hasil of [banding, pangkat, tag]) {
+    assert.equal(hasil.valid, true, hasil.error);
+    assert.deepEqual(hasil.soal.jawaban.map((j) => j.benar), [true, false]);
+    assert.deepEqual(sanitizeSoal(hasil.soal), hasil.soal, "the preview shows what the server stores");
+  }
+});
+
+test("a Word title before the numbered questions is not a question, an unnumbered document still is", async () => {
+  const hasil = await word([
+    "UJIAN TENGAH SEMESTER", "", "Petunjuk: kerjakan semua", "", "Ibu kota?", "A. x", "B. y", "Jawaban: A", "", "1. Jelaskan x",
+  ]);
+  assert.deepEqual(hasil.map((r) => r.valid), [false, false, true, true]);
+  assert.match(hasil[0].error, /tidak bernomor dan berada sebelum soal bernomor/);
+  assert.deepEqual((await word(["Jelaskan x", "", "Jelaskan y"])).map((r) => r.valid), [true, true]);
+});
+
+test("an Excel cell keeps its text and its complete HTML, and never turns blank unnoticed", () => {
+  const samakan = (html) => html.replaceAll("&gt;", ">");
+  const baca = (Soal) => satu({ Soal, "Tipe Soal": "Essay", Pembahasan: Soal }).soal;
+  for (const [sel, tersimpan] of [
+    ["Jika a<b dan b<c, maka?", "Jika a&lt;b dan b&lt;c, maka?"],
+    ["a<b dan b>c", "a&lt;b dan b>c"],
+    ["Beda <b> dan <strong>, <li>, <td>, <img>?", "Beda &lt;b&gt; dan &lt;strong&gt;, &lt;li&gt;, &lt;td&gt;, &lt;img&gt;?"],
+    ["<script>alert(1)</script>", "&lt;script&gt;alert(1)&lt;/script&gt;"],
+    ["R&D dan &lt;b&gt;", "R&D dan &lt;b&gt;"],
+    ["<p class=\"x\">Hasil <b>10</b><sup>2</sup><br>baris</p>", "<p class=\"x\">Hasil <b>10</b><sup>2</sup><br>baris</p>"],
+    ["<ul><li>satu<li>dua</ul>", "<ul><li>satu</li><li>dua</li></ul>"],
+    ["<table><tbody><tr><td colspan=2>x</td></tr></tbody></table>", "<table><tbody><tr><td colspan=\"2\">x</td></tr></tbody></table>"],
+    ["<img src=\"file://f_1\" alt=\"a>b\">", "<img src=\"file://f_1\" alt=\"a>b\">"],
+  ]) {
+    const hasil = baca(sel);
+    // ">" dan "&gt;" tampil sama.
+    assert.deepEqual([hasil.detail, hasil.pembahasan].map(samakan), [tersimpan, tersimpan].map(samakan));
+    assert.equal(baca(hasil.detail).detail, hasil.detail, "stored content can be imported again");
+    assert.deepEqual(sanitizeSoal(hasil), hasil);
+  }
+  const tag = satu({ Soal: "Tag tebal?", "Opsi A": "<b>", "Opsi B": "x<y", "Kunci Jawaban": "x<y" });
+  assert.deepEqual([tag.valid, ...isi(tag)], [true, "Tag tebal?", "&lt;b>", "x&lt;y"]);
+  assert.deepEqual(tag.soal.jawaban.map((j) => j.benar), [false, true]);
+  assert.match(satu({ ...PG, "Opsi A": "<br>" }).error, /"<br>" terbaca sebagai format, jadi tampil kosong/);
+  const lama = parseExcelSoalRows([{ Jenis: "SOAL", Isi: "a<b dan b<c?" }, { Jenis: "JAWABAN", Isi: "<i>", "Status Jawaban": "1" }, { Jenis: "JAWABAN", Isi: "y", "Status Jawaban": "0" }], "t1");
+  assert.deepEqual([lama[0].valid, ...isi(lama[0])], [true, "a&lt;b dan b&lt;c?", "&lt;i>", "y"]);
+});
+
+test("an Excel short date is read as day/month/year, and other date formats as they look", () => {
+  for (const bookType of ["xlsx", "biff8"]) {
+    const sheet = XLSX.utils.aoa_to_sheet([["Soal", "Opsi A", "Opsi B", "Kunci"], ["Proklamasi?", 16666, 16666, "A"]]);
+    sheet.B2.z = "m/d/yy";
+    sheet.C2.z = "d mmmm yyyy";
+    const buku = XLSX.write({ SheetNames: ["s"], Sheets: { s: sheet } }, { type: "buffer", bookType });
+    assert.deepEqual(isi(parseExcelSoalRows(bacaLembarSoal(buku).baris, "t1")[0]), ["Proklamasi?", "17/08/1945", "17 August 1945"]);
+  }
 });
 
 const soal = (id, isi = {}) => ({

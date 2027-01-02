@@ -17,8 +17,9 @@ test("manual grading keeps totals at two decimals", () => {
 test("item analysis uses the key each participant was graded with, also after the question is deleted", () => {
   const soal = { id: "s", tipe: "pg", jawaban: [{ id: "a", benar: true }, { id: "b", benar: false }] };
   const sesi = (id, pilih, skorTotal) => ({ id, skorTotal, jawaban: [{ soalId: "s", jawabanIds: [pilih] }] });
-  const [stat] = analisisButir([sesi("1", "a", 10), sesi("2", "b", 0)], () => () => soal);
-  assert.deepEqual([stat.jumlahMengerjakan, stat.jumlahBenar, stat.indeksDiskriminasi, stat.soal.id], [2, 1, 1, "s"]);
+  const sesis = ["a", "a", "a", "b", "b", "b"].map((pilih, i) => sesi(String(i), pilih, pilih === "a" ? 10 : 0));
+  const [stat] = analisisButir(sesis, () => () => soal);
+  assert.deepEqual([stat.jumlahMengerjakan, stat.jumlahBenar, stat.indeksDiskriminasi, stat.soal.id], [6, 3, 1, "s"]);
   assert.equal(analisisButir([sesi("1", "a", 10)], () => () => undefined).length, 0);
 });
 

@@ -4,11 +4,12 @@ const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const M = "http://schemas.openxmlformats.org/officeDocument/2006/math";
 const escape = (text) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;");
 
-/** File .docx sungguhan dari daftar paragraf: teks, "" untuk baris kosong, atau objek untuk isi khusus. */
+/** File .docx sungguhan dari daftar paragraf: teks, "" untuk baris kosong, atau objek untuk isi khusus (`potongan`: [teks, letak] per bagian). */
 export function docx(paragraf) {
   const body = paragraf.map((isi) => {
-    const { teks = "", otomatis, rumus, tabel } = typeof isi === "string" ? { teks: isi } : isi;
+    const { teks = "", otomatis, rumus, tabel, potongan } = typeof isi === "string" ? { teks: isi } : isi;
     const p = `<w:p>${otomatis ? '<w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr>' : ""}` +
+      (potongan ?? []).map(([bagian, letak]) => `<w:r>${letak ? `<w:rPr><w:vertAlign w:val="${letak}"/></w:rPr>` : ""}<w:t xml:space="preserve">${escape(bagian)}</w:t></w:r>`).join("") +
       teks.split("\n").map((baris, i) => `<w:r>${i ? "<w:br/>" : ""}<w:t xml:space="preserve">${escape(baris)}</w:t></w:r>`).join("") +
       `${rumus ? "<m:oMath><m:r><m:t>x</m:t></m:r></m:oMath>" : ""}</w:p>`;
     return tabel ? `<w:tbl><w:tr><w:tc>${p}</w:tc></w:tr></w:tbl>` : p;

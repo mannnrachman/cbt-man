@@ -164,6 +164,7 @@ function FormJadwal({ ujian, onSelesai, onBatal }: DialogProps) {
   );
 }
 
+/** `sedang`: sedang mengerjakan, atau ditutup otomatis karena waktu habis dan dapat dibuka lagi. */
 export type PesertaDipilih = { id: string; nama: string; sedang: boolean };
 
 function FormWaktuKhusus({ ujian, peserta, onSelesai, onBatal }: DialogProps & { peserta: PesertaDipilih[] }) {
@@ -203,7 +204,7 @@ function FormWaktuKhusus({ ujian, peserta, onSelesai, onBatal }: DialogProps & {
         <Select value={jenis} onValueChange={(value) => setJenis(value as typeof jenis)}>
           <SelectTrigger id="waktu-jenis"><SelectValue /></SelectTrigger>
           <SelectContent>
-            <SelectItem value="tambahan">Tambahan menit (sedang mengerjakan)</SelectItem>
+            <SelectItem value="tambahan">Tambahan menit (sedang mengerjakan atau ditutup otomatis)</SelectItem>
             <SelectItem value="jamMasuk">Jam masuk khusus (terlambat atau susulan)</SelectItem>
             <SelectItem value="batal">Batalkan jam khusus (belum mulai)</SelectItem>
           </SelectContent>
@@ -221,6 +222,9 @@ function FormWaktuKhusus({ ujian, peserta, onSelesai, onBatal }: DialogProps & {
             value={menit}
             onChange={(e) => setMenit(e.target.value)}
           />
+          <p className="text-label text-muted-foreground">
+            Bila waktunya sudah habis, menit dihitung mulai sekarang. Sesi yang ditutup otomatis dibuka lagi dan jawabannya dilanjutkan.
+          </p>
         </div>
       ) : jenis === "batal" ? (
         <p className="text-label text-muted-foreground">Peserta kembali mengikuti jadwal umum ujian.</p>

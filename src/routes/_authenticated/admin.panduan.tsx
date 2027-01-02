@@ -402,14 +402,14 @@ const articlesMap: Record<string, DocArticle> = {
         <section id="format-excel" data-heading="format-excel" className="space-y-3">
           <h2 className="text-lg font-semibold text-foreground tracking-tight">Impor Berkas Excel (.xlsx)</h2>
           <p className="text-sm text-muted-foreground leading-relaxed">
-            Gunakan template resmi dari menu Bank Soal. Nama kolomnya: <Strong>No, Tipe Soal, Soal, Gambar, Opsi A sampai Opsi E, Kunci Jawaban, Tingkat Kesulitan, Pembahasan</Strong>. Baris yang bermasalah ditampilkan beserta nomornya. Perbaiki di file yang sama lalu pilih lagi; soal yang sudah tersimpan tidak masuk dua kali.
+            Gunakan template resmi dari menu Bank Soal. Nama kolomnya: <Strong>No, Tipe Soal, Soal, Gambar, Opsi A sampai Opsi E, Kunci Jawaban, Tingkat Kesulitan, Pembahasan</Strong>. Baris yang bermasalah ditampilkan beserta nomornya. Perbaiki di file yang sama lalu pilih lagi; soal yang sudah tersimpan tidak masuk dua kali. Tag HTML yang berpasangan, misalnya <Strong>{"<b>teks</b>"}</Strong>, dibaca sebagai format; untuk menampilkan tagnya sendiri, ketik <Strong>&amp;lt;b&amp;gt;</Strong>.
           </p>
         </section>
 
         <section id="format-word" data-heading="format-word" className="space-y-3">
           <h2 className="text-lg font-semibold text-foreground tracking-tight">Impor Berkas Word (.docx)</h2>
           <p className="text-sm text-muted-foreground leading-relaxed">
-            Gunakan penomoran standar angka (1., 2.) dan pilihan (A., B., C.). Tulis kuncinya pada baris tersendiri, misalnya <Strong>Jawaban: B</Strong>. Ketik sendiri nomor dan hurufnya, karena penomoran otomatis, gambar, tabel, dan rumus Word tidak terbaca.
+            Gunakan penomoran standar angka (1., 2.) dan pilihan (A., B., C.). Tulis kuncinya pada baris tersendiri, misalnya <Strong>Jawaban: B</Strong>. Ketik sendiri nomor dan hurufnya, karena penomoran otomatis, gambar, tabel, dan rumus Word tidak terbaca. Pangkat dan indeks (superscript, subscript) ikut terbaca. Judul dan petunjuk sebelum soal bernomor tidak disimpan.
           </p>
         </section>
       </div>

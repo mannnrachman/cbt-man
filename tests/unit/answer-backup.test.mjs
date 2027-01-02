@@ -1,12 +1,15 @@
 import { strict as assert } from "node:assert";
 import { beforeEach, test } from "node:test";
 import {
+  clearAnswerBackup,
   clearBackupsOnLogout,
   countBackedUpAnswers,
   keepBackupsOnlyFor,
+  mergeServerAnswers,
   restoreAnswers,
   retryDelay,
   unsavedAnswers,
+  withBases,
   writeAnswerBackup,
 } from "../../src/lib/cbt/answer-backup.ts";
 import { serverNow, syncServerClock } from "../../src/lib/cbt/server-clock.ts";
@@ -39,6 +42,22 @@ test("unsaved answers survive a reload for the same session and user only", () =
   assert.deepEqual(restoreAnswers("s2", "a", saved), saved);
   assert.deepEqual(restoreAnswers("s1", "b", saved), saved);
   writeAnswerBackup("s1", "a", []);
+  assert.equal(countBackedUpAnswers(), 0);
+});
+
+test("a tab only removes its own answers from the backup, until the session is over for good", () => {
+  const key = "cbtman:jawaban:a:s3";
+  localStorage.setItem(key, JSON.stringify(withBases([answer("q2", "tab lain")], [saved])));
+  writeAnswerBackup("s3", "a", [answer("q1", "baru")], [saved]);
+  assert.equal(countBackedUpAnswers(), 2);
+  writeAnswerBackup("s3", "a", []);
+  assert.equal(JSON.parse(localStorage.getItem(key))[0].jawabanEssay, "tab lain");
+  assert.equal(restoreAnswers("s3", "a", saved)[1].jawabanEssay, "tab lain");
+  writeAnswerBackup("s3", "a", []);
+  assert.equal(countBackedUpAnswers(), 0, "a restored answer belongs to this tab once it is saved");
+
+  localStorage.setItem(key, JSON.stringify(withBases([answer("q4", "tab lain")], [[answer("q4")]])));
+  clearAnswerBackup("s3", "a");
   assert.equal(countBackedUpAnswers(), 0);
 });
 
@@ -82,4 +101,21 @@ test("the exam clock follows the server and ignores changes to the PC clock", (t
   syncServerClock(server);
   t.mock.method(Date, "now", () => 0);
   assert.ok(Math.abs(serverNow() - server) < 1_000);
+});
+
+test("an answer put back while an earlier send is unconfirmed is still sent", () => {
+  const sent = [answer("q2", "terkirim")];
+  assert.deepEqual(unsavedAnswers(saved, saved, [sent]), [saved[1]]);
+  assert.deepEqual(withBases([saved[1]], [saved, sent])[0].dasar, [saved[1], sent[0]]);
+  writeAnswerBackup("s1", "a", [saved[1]], [saved, sent]);
+  assert.deepEqual(restoreAnswers("s1", "a", [saved[0], sent[0]]), saved);
+});
+
+test("a reply brings in answers from another screen without touching what was typed here", () => {
+  const atSend = [answer("q1", "lama"), answer("q2", "dikirim"), answer("q3")];
+  const local = [atSend[0], atSend[1], answer("q3", "diketik sesudahnya")];
+  const stored = [answer("q1", "layar lain"), answer("q2", "layar lain"), answer("q3", "layar lain")];
+  const merge = (screenWins) => mergeServerAnswers(local, atSend, [atSend[1]], stored, screenWins);
+  assert.deepEqual(merge(true), { jawaban: [stored[0], local[1], local[2]], diganti: 0 });
+  assert.deepEqual(merge(false), { jawaban: [stored[0], stored[1], local[2]], diganti: 1 });
 });

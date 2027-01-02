@@ -32,17 +32,23 @@ function escapeHtml(value: string): string {
     .replace(/'/g, "&#39;");
 }
 
+const ENTITAS: Record<string, string> = { lt: "<", gt: ">", amp: "&", quot: '"', "#39": "'", nbsp: " " };
+
+/** KaTeX membaca teks, bukan HTML. Satu kali saja: `&amp;lt;` adalah tulisan `&lt;`. Keluarannya di-escape KaTeX. */
+const texDariHtml = (html: string) =>
+  html.replace(/&(lt|gt|amp|quot|#39|nbsp);/g, (_, nama: string) => ENTITAS[nama]);
+
 function renderMathSegment(text: string): string {
   let out = text.replace(/\$\$([^$]+?)\$\$/g, (_, tex) => {
     try {
-      return `<span class="katex-block">${katex.renderToString(tex, { displayMode: true, throwOnError: false, trust: false, strict: "ignore", output: "html" })}</span>`;
+      return `<span class="katex-block">${katex.renderToString(texDariHtml(tex), { displayMode: true, throwOnError: false, trust: false, strict: "ignore", output: "html" })}</span>`;
     } catch {
       return _;
     }
   });
   out = out.replace(/\$([^$\n]+?)\$/g, (_, tex) => {
     try {
-      return katex.renderToString(tex, {
+      return katex.renderToString(texDariHtml(tex), {
         displayMode: false,
         throwOnError: false,
         trust: false,

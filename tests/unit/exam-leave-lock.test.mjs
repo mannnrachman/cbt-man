@@ -14,6 +14,9 @@ test("kerjakan registers leave-surface listeners while the session is sedang", (
   assert.match(src, /addEventListener\("visibilitychange"/);
   assert.match(src, /removeEventListener\("visibilitychange"/);
   assert.match(src, /addEventListener\("blur"/);
+  // A reload hides the page too; it must not count as leaving.
+  assert.match(src, /addEventListener\("pagehide"/);
+  assert.match(src, /if \(!isSubscribed \|\| halamanDitutup/);
   assert.match(src, /removeEventListener\("blur"/);
   assert.match(src, /role="dialog"/);
   assert.match(src, /reportExamViolation/);

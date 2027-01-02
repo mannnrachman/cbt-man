@@ -5,7 +5,7 @@ import { load } from "../helpers/security-runtime.mjs";
 
 const plain = (value) => JSON.parse(JSON.stringify(value));
 const {
-  analisisButir, barisButir, kesukaranPerTopik, labelDiskriminasi, labelKesukaran, persenNilai, ringkasNilai, sebaranNilai,
+  analisisButir, barisButir, catatanPembeda, kesukaranPerTopik, labelDiskriminasi, labelKesukaran, persenNilai, ringkasNilai, sebaranNilai,
 } = load("src/lib/cbt/analisis.ts");
 const { pesertaUjian } = load("src/lib/cbt/exam-audience.ts");
 
@@ -49,6 +49,19 @@ test("daya pembeda hanya memakai peserta yang mendapat soalnya", () => {
   assert.deepEqual(plain(kesukaranPerTopik([butirEsai, butirPg])), [
     { topikId: "t1", jumlahSoal: 1, rataRata: 3 / 7 }, { topikId: "t2", jumlahSoal: 1, rataRata: 0.5 },
   ]);
+});
+
+test("daya pembeda tidak memakai nilai sementara dan memerlukan cukup peserta", () => {
+  const peserta = (n, benar, skorEsai) => ({ ...sesi(n, (benar ? 10 : 0) + (skorEsai ?? 0), benar ? "a" : "b", skorEsai), esaiBelumDinilai: skorEsai === undefined ? 1 : 0 });
+  const daya = (daftar) => analisisButir(daftar, cari, 10).find((s) => s.soalId === "pg").indeksDiskriminasi;
+  const final = [10, 9, 8].map((n) => peserta(`k${n}`, true, n)).concat([3, 2, 1].map((n) => peserta(`l${n}`, false, n)));
+  assert.equal(daya(final), 1);
+  assert.equal(catatanPembeda(final), null);
+  const campur = [...final, peserta("x", true), peserta("y", true), peserta("z", true)];
+  assert.equal(daya(campur), 1, "peserta kuat yang belum dinilai tidak masuk kelompok bawah");
+  assert.equal(analisisButir(campur, cari, 10).find((s) => s.soalId === "pg").tingkatKesukaran, 6 / 9);
+  assert.match(catatanPembeda(campur), /^3 dari 9 peserta belum ikut perhitungan daya pembeda/);
+  for (const n of [1, 5]) assert.equal(daya(final.slice(0, n)), null);
 });
 
 test("sebaran nilai memakai persentase dan menghitung setiap peserta tepat sekali", () => {
