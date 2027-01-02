@@ -54,8 +54,8 @@ export const resetAllDataServer = createServerFn({ method: "POST" }).handler(
 					await tx.appConfig.deleteMany();
 					// Seed tidak berjalan lagi karena masih ada pengguna, jadi pengaturan bawaan dibuat di sini.
 					await tx.appConfig.create({ data: { id: "app", roleAccess: stringifyJson(parseRoleAccess(null)) } });
-					await promoteFileRestore(plan);
-					const completed = await writeAuditLog({ ...entry, details: JSON.stringify({ phase: "succeeded" }) }, tx);
+					const folder = await promoteFileRestore(plan);
+					const completed = await writeAuditLog({ ...entry, details: JSON.stringify({ phase: "succeeded", ...folder }) }, tx);
 					if (!completed.ok) throw new Error(completed.error);
 				}, { maxWait: 60_000, timeout: 5 * 60_000 });
 			} catch (error) {

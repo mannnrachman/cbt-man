@@ -105,6 +105,43 @@ export function clearRateLimit(identifier: string, prefix: string): void {
 	buckets.delete(key);
 }
 
+/** Percobaan yang hasilnya belum diketahui, per kunci. */
+const berjalan = new Map<string, number>();
+let antrean: (() => void)[] = [];
+
+/**
+ * Pesan jatah sebelum memeriksa, supaya percobaan yang datang serentak tidak melewati batas. Bila sisa
+ * jatah masih dipakai percobaan lain, tunggu hasilnya dan jangan menolak: satu lab dapat login bersamaan.
+ * Catat hasilnya lebih dulu, lalu selalu panggil `release`.
+ */
+export async function reserveRateLimit(
+	targets: { identifier: string; prefix: string }[],
+): Promise<{ ok: true; release: () => void } | { ok: false; error?: string }> {
+	const keys = targets.map(({ identifier, prefix }) => `${prefix}:${identifier}`);
+	for (;;) {
+		for (const { identifier, prefix } of targets) {
+			const check = checkRateLimit(identifier, prefix, { record: false });
+			if (!check.ok) return { ok: false, error: check.error };
+		}
+		if (keys.every((key) => (buckets.get(key)?.length ?? 0) + (berjalan.get(key) ?? 0) < maxAttempts(key))) break;
+		await new Promise<void>((resolve) => antrean.push(resolve));
+	}
+	for (const key of keys) berjalan.set(key, (berjalan.get(key) ?? 0) + 1);
+	return {
+		ok: true,
+		release: () => {
+			for (const key of keys) {
+				const sisa = (berjalan.get(key) ?? 1) - 1;
+				if (sisa > 0) berjalan.set(key, sisa);
+				else berjalan.delete(key);
+			}
+			const menunggu = antrean;
+			antrean = [];
+			for (const lanjut of menunggu) lanjut();
+		},
+	};
+}
+
 export function getRateLimitStatus(
 	identifier: string,
 	prefix: string,

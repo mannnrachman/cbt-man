@@ -179,6 +179,8 @@ export function seedIfNeeded(): Promise<void> {
 				hashPassword,
 			});
 
+			// Seed menghapus isi tabel, sedangkan akun dapat masuk selama data di atas disiapkan.
+			if ((await prisma.user.count()) > 0) return;
 			await seedDatabase({
 				prisma,
 				dataset,

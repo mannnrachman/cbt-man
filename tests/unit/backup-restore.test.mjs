@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { Prisma } from "@prisma/client";
 import { addExam, addUser, adminRuntime, restoreRequest, SITE } from "../helpers/admin-runtime.mjs";
+import { load } from "../helpers/security-runtime.mjs";
 
 const ADMIN = { id: "admin", role: "super_admin" };
 const emptyServerAuth = { requireCaller: async () => ADMIN };
@@ -357,5 +358,83 @@ test("upload and restore share one filename extension rule", async () => {
       assert.ok(existsSync(join(rt.uploads, `${meta.id}${extension}`)));
     }
     await assert.rejects(upload("a.json"), /\.json/);
+  } finally { await rt.close(); }
+});
+
+/** Pemulihan dan reset yang asli, tetapi prosesnya "mati" sebelum atau sesudah commit. */
+function terputus(rt, sebelumCommit) {
+  const mati = new Error("server mati");
+  const files = {
+    ...rt.files,
+    promoteFileRestore: async (plan) => {
+      const folder = await rt.files.promoteFileRestore(plan);
+      if (sebelumCommit) throw mati;
+      return folder;
+    },
+    rollbackFileRestore: async () => {},
+    finalizeFileRestore: async () => { throw mati; },
+  };
+  const archive = load("src/lib/server/backup/archive.ts", { ...rt.shared, "@/lib/cbt/backup-format": rt.format, "../files/functions": files });
+  return {
+    restore: (data) => archive.restoreBackup(new Blob([JSON.stringify(data)]).stream(), ADMIN),
+    reset: load("src/lib/server/backup/functions.ts", { ...rt.shared, "../files/functions": files, "./archive": archive }).resetAllDataServer,
+  };
+}
+
+test("media follow the database when the server dies during a restore or reset", async () => {
+  for (const cara of ["restore", "reset"]) for (const sebelumCommit of [true, false]) {
+    const rt = adminRuntime();
+    try {
+      await addUser(rt.prisma, "admin", "super_admin", { namaLengkap: "Lama" });
+      putFile(rt, "f_lama", ".png", Buffer.from("lama"));
+      const backup = { ...legacyBackup(await rt.hash.hashPassword("x")), mataKuliah: [] };
+      await assert.rejects(terputus(rt, sebelumCommit)[cara](backup), /server mati/);
+      assert.ok(!existsSync(join(rt.uploads, "f_lama.png")), "the folders were already swapped");
+
+      await rt.files.recoverFileRestore();
+      const baru = cara === "restore" ? ["f1.jpg", "f1.json", "f2", "f2.json"] : [];
+      assert.deepEqual(readdirSync(rt.uploads).sort(), sebelumCommit ? ["f_lama.json", "f_lama.png"] : baru, `${cara} ${sebelumCommit}`);
+      assert.deepEqual(leftovers(rt).filter((name) => name.startsWith("uploads.previous")), []);
+    } finally { await rt.close(); }
+  }
+});
+
+test("media whose origin is unclear are kept, and only old staging folders are removed", async () => {
+  const rt = adminRuntime();
+  const data = dirname(rt.uploads);
+  try {
+    await addUser(rt.prisma, "admin", "super_admin");
+    putFile(rt, "f_lama", ".png", Buffer.from("lama"));
+    const backup = { ...legacyBackup(await rt.hash.hashPassword("x")), mataKuliah: [] };
+
+    // Ditinggalkan versi sebelumnya; pemulihan berikutnya pun tidak boleh menghapusnya.
+    mkdirSync(join(data, "uploads.previous"));
+    writeFileSync(join(data, "uploads.previous", "satu-satunya.png"), "x");
+    assert.equal((await rt.backupRoute(emptyServerAuth).POST({ request: restoreRequest(JSON.stringify(backup)) })).status, 200);
+    await rt.files.recoverFileRestore();
+    assert.ok(existsSync(join(data, "uploads.previous", "satu-satunya.png")));
+    assert.ok(existsSync(join(rt.uploads, "f1.jpg")));
+
+    // Setelah folder ditukar ada unggahan baru, jadi folder mana pun berisi satu-satunya salinan sesuatu.
+    await assert.rejects(terputus(rt, true).restore(backup));
+    const nanti = new Date(Date.now() + 5_000);
+    writeFileSync(join(rt.uploads, "f_baru.png"), "baru");
+    utimesSync(rt.uploads, nanti, nanti);
+    await rt.files.recoverFileRestore();
+    assert.ok(existsSync(join(rt.uploads, "f_baru.png")));
+    const disimpan = leftovers(rt).filter((name) => name.startsWith("uploads.previous-"));
+    assert.equal(disimpan.length, 1);
+
+    // Mati di antara dua penggantian nama: folder unggahan tidak ada sama sekali.
+    renameSync(rt.uploads, join(data, "lain"));
+    rmSync(join(data, "uploads.previous"), { recursive: true });
+    await rt.files.recoverFileRestore();
+    assert.ok(existsSync(join(rt.uploads, "f1.jpg")));
+
+    for (const name of [".uploads-restore-lama", ".uploads-restore-baru"]) mkdirSync(join(data, name));
+    const kemarin = new Date(Date.now() - 25 * 3_600_000);
+    utimesSync(join(data, ".uploads-restore-lama"), kemarin, kemarin);
+    await rt.files.recoverFileRestore();
+    assert.deepEqual(leftovers(rt).filter((name) => name.startsWith(".uploads")), [".uploads-restore-baru"]);
   } finally { await rt.close(); }
 });

@@ -120,3 +120,17 @@ test("no page formats or parses a time on its own", () => {
   assert.ok(files.length > 100);
   assert.deepEqual(files.filter((file) => sendiri.test(readFileSync(`src/${file}`, "utf8"))), [], "pakai src/lib/cbt/time.ts");
 });
+
+test("a failed request keeps the zone the tab is already using", async () => {
+  const root = readFileSync(new URL("../../src/routes/__root.tsx", import.meta.url), "utf8");
+  const [, loader] = /^  loader: (.+),$/m.exec(root);
+  const muat = (getZonaWaktuServer) =>
+    new Function(...Object.keys(waktu), "getZonaWaktuServer", `return (${loader})()`)(...Object.values(waktu), getZonaWaktuServer);
+  try {
+    assert.equal(await muat(async () => "Asia/Tokyo"), "Asia/Tokyo");
+    assert.equal(await muat(async () => { throw new Error("putus"); }), "Asia/Tokyo");
+    assert.equal(waktu.ZONA, "waktu Tokyo");
+  } finally {
+    waktu.aturZona(waktu.ZONA_BAWAAN);
+  }
+});

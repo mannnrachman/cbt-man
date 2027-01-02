@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
   createFileRoute,
   Outlet,
@@ -173,10 +173,11 @@ export function canAccessAdminPath(user: RouteUser, pathname: string, cfg: AppCo
   return operatorAccessKeys(cfg, user.role).has(rule.key);
 }
 
+/** Kosong bila semua menu untuk peran itu dimatikan. */
 function firstAllowedAdminPath(user: RouteUser, cfg: AppConfig) {
   if (user.role === "super_admin") return "/admin";
   const firstVisible = navItems.find((item) => canAccessAdminPath(user, item.to, cfg));
-  return firstVisible?.to ?? "/login";
+  return firstVisible?.to;
 }
 
 function isNavItemActive(item: NavItem, pathname: string) {
@@ -251,8 +252,10 @@ export const Route = createFileRoute("/_authenticated/admin")({
     await hydrateRepos();
 
     const cfg = configRepo.get();
-    if (!canAccessAdminPath(user, location.pathname, cfg)) {
-      throw redirect({ to: firstAllowedAdminPath(user, cfg) });
+    const tujuan = firstAllowedAdminPath(user, cfg);
+    // Tanpa tujuan, AdminLayout menampilkan keterangannya; dialihkan ke /login hanya akan kembali ke sini.
+    if (tujuan && !canAccessAdminPath(user, location.pathname, cfg)) {
+      throw redirect({ to: tujuan });
     }
   },
   component: AdminLayout,
@@ -369,6 +372,41 @@ function AdminLayout() {
     setOpenGroupId(activeGroupId(pathname, visibleNavGroups));
     setMobileMenuOpen(false);
   }, [pathname, visibleNavGroups]);
+
+  const tanpaMenu = !firstAllowedAdminPath(user, cfg);
+  const tadinyaTanpaMenu = useRef(false);
+  useEffect(() => {
+    // Menu dibuka kembali: beforeLoad memilih halaman yang kini boleh dibuka.
+    if (tadinyaTanpaMenu.current && !tanpaMenu) void router.invalidate();
+    tadinyaTanpaMenu.current = tanpaMenu;
+  }, [tanpaMenu, router]);
+
+  const tombolKeluar = (
+    <Button
+      variant="outline"
+      title="Keluar"
+      aria-label="Keluar"
+      onClick={async () => {
+        await logout();
+        window.location.assign("/login-admin");
+      }}
+    >
+      <LogOut className="h-4 w-4" />
+      <span className="hidden sm:inline">Keluar</span>
+    </Button>
+  );
+
+  if (tanpaMenu) {
+    return (
+      <main className="flex min-h-screen flex-col items-center justify-center gap-4 bg-background p-4 text-center">
+        <p className="text-base font-medium text-foreground">Belum ada menu yang dibuka untuk peran Anda. Hubungi Super Admin.</p>
+        <div className="flex items-center gap-2">
+          <Button variant="outline" disabled={menyegarkan} onClick={perbaruiData}>Periksa lagi</Button>
+          {tombolKeluar}
+        </div>
+      </main>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-background text-foreground">
@@ -547,18 +585,7 @@ function AdminLayout() {
               >
                 {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
               </Button>
-              <Button
-                variant="outline"
-                title="Keluar"
-                aria-label="Keluar"
-                onClick={async () => {
-                  await logout();
-                  window.location.assign("/login-admin");
-                }}
-              >
-                <LogOut className="h-4 w-4" />
-                <span className="hidden sm:inline">Keluar</span>
-              </Button>
+              {tombolKeluar}
             </div>
           </header>
           <main className="flex-1 p-4 lg:p-6">

@@ -45,6 +45,10 @@ Format ini mengikuti prinsip [Keep a Changelog](https://keepachangelog.com/id/1.
 
 ### Fixed
 
+- Login serentak dari satu ruangan tidak pernah ditolak selama passwordnya benar, dan batas percobaan salah kini berlaku tepat juga untuk percobaan yang datang bersamaan.
+- Bila server mati di tengah pemulihan backup atau reset, file unggahan disesuaikan kembali dengan databasenya saat server dimulai. File yang asalnya tidak pasti tidak pernah dihapus.
+- Jam tidak lagi berpindah ke zona bawaan saat satu permintaan gagal, misalnya di layar pantau ujian.
+- Staf yang semua menunya dimatikan kini melihat keterangan dan tombol keluar, bukan halaman yang terus memuat.
 - **Perlu dicek:** menu yang dimatikan untuk suatu role kini juga menutup fungsinya di server. Token memerlukan menu Paket Ujian, pantauan ujian memerlukan menu Peserta atau Paket Ujian, dan menghapus hasil memerlukan menu Paket Ujian atau Hasil.
 - Kode token tidak lagi terkirim ke Evaluator atau role tanpa menu Paket Ujian.
 - Login hanya memberi tahu bahwa akun nonaktif bila passwordnya benar.
