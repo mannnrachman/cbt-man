@@ -1,10 +1,11 @@
 import { useAuthStore } from "@/lib/cbt/auth-store";
 import { soalBySessionId, sesiPesertaRepo, ujianRepo, getParticipantSessionState, invalidateReposCache, hydrateRepos, saveParticipantSession, type ParticipantSaveResult } from "@/lib/cbt/repos";
-import { restoreAnswers, retryDelay, unsavedAnswers, writeAnswerBackup } from "@/lib/cbt/answer-backup";
+import { mergeServerAnswers, restoreAnswers, retryDelay, sameAnswer, unsavedAnswers, withBases, clearAnswerBackup, writeAnswerBackup, type AnswerBackup } from "@/lib/cbt/answer-backup";
 import { serverNow } from "@/lib/cbt/server-clock";
 import { armExamAlarm, startExamAlarm, stopExamAlarm } from "@/lib/cbt/exam-alarm";
 import {
   examScreenPhase,
+  isClosedByDeadline,
   nextSaveTracker,
   SAVE_INITIAL,
   SAVE_STATE_LABELS,
@@ -20,6 +21,7 @@ import { Button } from "@/components/ui/button";
 import { LayoutGrid, X, ChevronLeft, ChevronRight, Flag, CheckCircle2, Type, Clock, Calculator, FileText } from "lucide-react";
 import {
   createFileRoute,
+  Link,
   useNavigate,
   useParams,
 } from "@tanstack/react-router";
@@ -100,7 +102,7 @@ function RouteComponent() {
   const saveTimer = useRef<NodeJS.Timeout | null>(null);
   const savingRef = useRef<Promise<void> | null>(null);
   const savedRef = useRef<SesiUjian["jawaban"]>([]); // versi yang sudah diterima server
-  const sentRef = useRef<SesiUjian["jawaban"][]>([]); // dikirim sejak itu, belum tentu diterima
+  const sentRef = useRef<SesiUjian["jawaban"][]>([]); // perubahan yang dikirim sejak itu, belum tentu diterima
   const failuresRef = useRef(0);
   const nextTimeUpRef = useRef(0);
   const closedRef = useRef(false);
@@ -110,6 +112,7 @@ function RouteComponent() {
   const [showList, setShowList] = useState(false);
   const [showSubmitDialog, setShowSubmitDialog] = useState(false);
   const [examLocked, setExamLocked] = useState(false);
+  const [removed, setRemoved] = useState(false);
   const [fontSize, setFontSize] = useState<"sm" | "base" | "lg">("base");
   const [rightTab, setRightTab] = useState<"navigasi" | "kalkulator">("navigasi");
   const [mobileTab, setMobileTab] = useState<"navigasi" | "kalkulator">("navigasi");
@@ -196,6 +199,8 @@ function RouteComponent() {
     if (!activeSesiId || activeSesiStatus !== "sedang") return;
 
     let isSubscribed = true;
+    // Muat ulang dan menutup halaman juga menyembunyikan halaman, tetapi bukan berpindah ke layar lain.
+    let halamanDitutup = false;
 
     const inPageOverlayOpen = () => {
       if (showListRef.current) return true;
@@ -203,7 +208,7 @@ function RouteComponent() {
     };
 
     const reportLeave = async () => {
-      if (!isSubscribed || submittingRef.current) return;
+      if (!isSubscribed || halamanDitutup || submittingRef.current) return;
       if (examLockedRef.current || leaveInFlightRef.current) return;
       if (Date.now() < leaveQuietUntilRef.current) return;
       if (sesiRef.current?.status !== "sedang") return;
@@ -214,6 +219,7 @@ function RouteComponent() {
         if (!isSubscribed || submittingRef.current) return;
         const result = await reportExamViolation({ data: { sesiId: activeSesiId } });
         if (!isSubscribed || submittingRef.current) return;
+        if (!result.ok && "dihapus" in result) return closeRemoved();
         if (result.ok && result.locked) {
           examLockedRef.current = true;
           setExamLocked(true);
@@ -247,11 +253,19 @@ function RouteComponent() {
       }, 250);
     };
 
+    // `pagehide` selalu mendahului `visibilitychange` saat halaman dibongkar.
+    const onPageHide = () => { halamanDitutup = true; };
+    const onPageShow = () => { halamanDitutup = false; };
+
+    window.addEventListener("pagehide", onPageHide);
+    window.addEventListener("pageshow", onPageShow);
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("blur", onBlur);
     return () => {
       isSubscribed = false;
       if (blurTimer !== null) window.clearTimeout(blurTimer);
+      window.removeEventListener("pagehide", onPageHide);
+      window.removeEventListener("pageshow", onPageShow);
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("blur", onBlur);
     };
@@ -261,7 +275,7 @@ function RouteComponent() {
   useEffect(() => {
     if (!activeSesiId || !activeUjianId || activeSesiStatus === "selesai") return;
     closedRef.current = false;
-    if (unsavedAnswers(sesiRef.current?.jawaban ?? [], savedRef.current).length > 0) {
+    if (unsavedAnswers(sesiRef.current?.jawaban ?? [], savedRef.current, sentRef.current).length > 0) {
       scheduleSave(AUTOSAVE_DELAY_MS);
     }
     const interval = setInterval(() => {
@@ -288,6 +302,8 @@ function RouteComponent() {
             setLocalSesi({ ...sesiRef.current, endsAt: result.sesi.endsAt });
             toast.info("Waktu ujian Anda telah diperbarui oleh pengawas.");
           }
+        } else if ("dihapus" in result) {
+          closeRemoved();
         } else {
           setPollingError(true);
         }
@@ -299,9 +315,8 @@ function RouteComponent() {
     }, 10000);
 
     const handleBeforeUnload = () => {
-      if (sesiRef.current && unsavedAnswers(sesiRef.current.jawaban, savedRef.current).length > 0) {
-        noteSent(sesiRef.current);
-        void saveParticipantSession(sesiRef.current);
+      if (sesiRef.current && unsavedAnswers(sesiRef.current.jawaban, savedRef.current, sentRef.current).length > 0) {
+        void saveParticipantSession(sesiRef.current, noteSent(sesiRef.current));
       }
     };
     const handleOnline = () => {
@@ -334,16 +349,32 @@ function RouteComponent() {
   function refreshUnsaved(): number {
     const current = sesiRef.current;
     if (!current) return 0;
-    const unsaved = unsavedAnswers(current.jawaban, savedRef.current);
+    const unsaved = unsavedAnswers(current.jawaban, savedRef.current, sentRef.current);
     writeAnswerBackup(current.id, current.pesertaId, unsaved, [savedRef.current, ...sentRef.current]);
     setUnsavedCount(unsaved.length);
     return unsaved.length;
   }
 
-  function noteSent(pending: SesiUjian) {
-    if (sentRef.current.at(-1) === pending.jawaban) return;
-    sentRef.current.push(pending.jawaban);
+  /** Perubahan yang akan dikirim, dicatat dulu karena balasannya bisa tidak sampai. */
+  function noteSent(pending: SesiUjian): AnswerBackup[] {
+    const unsaved = unsavedAnswers(pending.jawaban, savedRef.current, sentRef.current);
+    const perubahan = withBases(unsaved, [savedRef.current, ...sentRef.current]);
+    const baru = unsaved.filter((item) => !sentRef.current.some((version) => version.some((entry) => sameAnswer(entry, item) && entry.soalId === item.soalId)));
+    if (baru.length > 0) sentRef.current = [...sentRef.current, baru];
     refreshUnsaved();
+    return perubahan;
+  }
+
+  /** `dikenal`: banyaknya kiriman yang sudah tercatat saat permintaan ini dikirim. */
+  function terimaBalasan(pending: SesiUjian, perubahan: AnswerBackup[], dikenal: number, tersimpan = pending.jawaban) {
+    const current = sesiRef.current;
+    if (!current) return;
+    savedRef.current = tersimpan;
+    sentRef.current = sentRef.current.slice(dikenal);
+    // Kiriman yang langsung sampai memuat pilihan terakhir peserta. Yang sempat tertunda bisa sudah kalah baru dari layar lain.
+    const { jawaban, diganti } = mergeServerAnswers(current.jawaban, pending.jawaban, perubahan, tersimpan, failuresRef.current === 0);
+    if (jawaban.some((item, i) => item !== current.jawaban[i])) setLocalSesi({ ...current, jawaban });
+    if (diganti > 0) toast.warning(`${diganti} jawaban mengikuti versi terakhir dari layar lain. Periksa kembali jawaban Anda.`);
   }
 
   function cancelScheduledSave() {
@@ -369,19 +400,21 @@ function RouteComponent() {
     if (!pending || submittingRef.current || closedRef.current || examLockedRef.current) return;
     // Setelah waktu habis hanya pengumpulan yang diterima server; itu diurus oleh hitung mundur.
     if (pending.endsAt !== undefined && serverNow() >= pending.endsAt) return;
-    if (unsavedAnswers(pending.jawaban, savedRef.current).length === 0) return;
+    if (unsavedAnswers(pending.jawaban, savedRef.current, sentRef.current).length === 0) return;
 
     const done = beginSave();
-    noteSent(pending);
-    savingRef.current = saveParticipantSession(pending)
+    const perubahan = noteSent(pending);
+    const dikenal = sentRef.current.length;
+    savingRef.current = saveParticipantSession(pending, perubahan)
       .then(async (result) => {
         done(result.ok);
         if (result.ok) {
-          savedRef.current = pending.jawaban;
-          sentRef.current = [];
+          terimaBalasan(pending, perubahan, dikenal, result.tersimpan);
           failuresRef.current = 0;
           setSaveProblem(null);
           if (refreshUnsaved() > 0 && !closedRef.current) scheduleSave(AUTOSAVE_DELAY_MS);
+        } else if (result.dihapus) {
+          closeRemoved();
         } else if (result.closed) {
           await finishClosed();
         } else {
@@ -418,13 +451,46 @@ function RouteComponent() {
       setPollingError(true);
       return;
     }
-    writeAnswerBackup(current.id, current.pesertaId, []);
+    const sesiServer = sesiPesertaRepo.all().find((item) => item.id === current.id);
+    // Kiriman terakhir bisa sudah diterima walau balasannya tidak sampai; jangan sebut belum terkirim.
+    const diterima = new Map(current.jawaban
+      .filter((item) => sameAnswer(item, sesiServer?.jawaban.find((entry) => entry.soalId === item.soalId)))
+      .map((item) => [item.soalId, item]));
+    savedRef.current = savedRef.current.map((item) => diterima.get(item.soalId) ?? item);
+    sentRef.current = sentRef.current.map((version) => version.filter((item) => !diterima.has(item.soalId)));
+    if (sesiServer?.status === "sedang") {
+      // Pengawas membukanya lagi sementara data dimuat: lanjutkan dengan jawaban yang ada di layar.
+      closedRef.current = false;
+      setLocalSesi({ ...(sesiRef.current ?? current), endsAt: sesiServer.endsAt });
+      if (refreshUnsaved() > 0) scheduleSave(AUTOSAVE_DELAY_MS);
+      return;
+    }
+    // Yang ditutup karena waktu habis dapat dibuka lagi pengawas, jadi jawaban yang belum terkirim tetap disimpan.
+    const dapatDibuka = sesiServer !== undefined && isClosedByDeadline(sesiServer);
+    const unsaved = dapatDibuka ? refreshUnsaved() : 0;
+    if (!dapatDibuka) clearAnswerBackup(current.id, current.pesertaId);
     toast.warning(
-      current.endsAt !== undefined && serverNow() >= current.endsAt
+      (current.endsAt !== undefined && serverNow() >= current.endsAt
         ? "Waktu ujian habis. Jawaban yang tersimpan di server sudah dikumpulkan."
-        : "Ujian sudah ditutup. Jawaban yang tersimpan di server sudah dikumpulkan.",
+        : "Ujian sudah ditutup. Jawaban yang tersimpan di server sudah dikumpulkan.") +
+        (unsaved > 0 ? ` ${unsaved} jawaban belum sempat terkirim dan masih disimpan di komputer ini. Beri tahu pengawas; jangan keluar dulu.` : ""),
+      unsaved > 0 ? { duration: 60_000 } : undefined,
     );
     navigate({ to: "/peserta/ujian/$id/hasil", params: { id: current.ujianId } });
+  }
+
+  /** Pengawas menghapus pengerjaan ini, jadi tidak ada lagi yang dapat disimpan atau dikumpulkan. */
+  function closeRemoved() {
+    const current = sesiRef.current;
+    if (!current || examLockedRef.current) return;
+    closedRef.current = true;
+    cancelScheduledSave();
+    clearAnswerBackup(current.id, current.pesertaId);
+    sesiRef.current = null;
+    setSesi(null);
+    setRemoved(true);
+    invalidateReposCache();
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   }
 
   function updateJawaban(partial: Partial<SesiUjian["jawaban"][0]>) {
@@ -470,11 +536,20 @@ function RouteComponent() {
     submittingRef.current = true;
     cancelScheduledSave();
     const done = beginSave();
-    const pending = sesiRef.current;
-    const result = await saveParticipantSession(sesiRef.current, true, timeUp);
+    let pending = sesiRef.current;
+    let result: ParticipantSaveResult;
+    for (let percobaan = 0; ; percobaan++) {
+      const perubahan = noteSent(pending);
+      const dikenal = sentRef.current.length;
+      result = await saveParticipantSession(pending, perubahan, true, timeUp);
+      if (!result.bentrok || percobaan === 3 || !sesiRef.current) break;
+      terimaBalasan(pending, perubahan, dikenal, result.tersimpan);
+      pending = sesiRef.current;
+    }
     done(result.ok);
     if (!result.ok) {
       submittingRef.current = false;
+      if (result.dihapus) return closeRemoved();
       if (result.closed) return finishClosed();
       if (result.endsAt !== undefined) {
         // Jam sudah disamakan dengan server; lanjutkan ujian sampai batas waktu yang benar.
@@ -488,7 +563,8 @@ function RouteComponent() {
       return;
     }
     closedRef.current = true;
-    writeAnswerBackup(pending.id, pending.pesertaId, []);
+    if (timeUp) writeAnswerBackup(pending.id, pending.pesertaId, []);
+    else clearAnswerBackup(pending.id, pending.pesertaId);
     // Re-hydrate from the server so the hasil page reads the authoritative
     // server-computed score and the post-submit snapshot (answer keys and
     // pembahasan are only exposed after selesai when the exam allows it).
@@ -511,10 +587,11 @@ function RouteComponent() {
   const soal = sesi && soalId ? soalBySessionId(sesi.id, soalId) : undefined;
   const j = sesi?.jawaban[idx];
   // Render order is owned by the explicit exam-screen machine
-  // (src/lib/cbt/state-machines.ts): locked → no-user → no-exam → loading →
+  // (src/lib/cbt/state-machines.ts): locked → removed → no-user → no-exam → loading →
   // no-session → no-question → running.
   const phase = examScreenPhase({
     examLocked,
+    removed,
     user,
     ujian,
     sesiDicari,
@@ -538,10 +615,28 @@ function RouteComponent() {
     );
   }
 
+  if (phase === "removed" || phase === "no-session") {
+    return (
+      <div className="flex flex-1 items-center justify-center bg-background p-6">
+        <div role="alert" className="max-w-md space-y-4 rounded-lg border bg-card p-6">
+          <h1 className="text-heading font-medium text-foreground">
+            {phase === "removed" ? "Pengerjaan Anda dihapus pengawas" : "Tidak ada ujian yang sedang dikerjakan"}
+          </h1>
+          <p className="text-body text-foreground">
+            {phase === "removed" && "Jawaban di layar ini tidak dapat disimpan lagi. "}
+            Bila ujian masih dibuka, Anda dapat memulainya dari daftar ujian. Tanyakan ke pengawas bila ragu.
+          </p>
+          <Button asChild variant="outline" className="w-full">
+            <Link to="/peserta">Kembali ke daftar ujian</Link>
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
   if (phase === "no-user") return <div className="p-8 text-center font-medium">Anda harus login.</div>;
   if (phase === "no-exam") return <div className="p-8 text-center font-medium">Data ujian tidak ditemukan.</div>;
   if (phase === "loading") return <div className="flex h-screen items-center justify-center bg-background"><div className="flex flex-col items-center gap-4"><div className="h-10 w-10 rounded-full border-4 border-primary border-t-transparent animate-spin" /><p className="text-ui text-muted-foreground">Menyiapkan ujian…</p></div></div>;
-  if (phase === "no-session") return <div className="p-8 text-center font-medium">Sesi tidak valid.</div>;
   if (phase === "no-question") return <div className="p-8 text-center font-medium">Soal bermasalah.</div>;
   // phase === "running": narrow the optionals for the render below
   if (!user || !ujian || !sesi || !soal || !j) return null;

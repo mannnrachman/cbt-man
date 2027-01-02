@@ -45,6 +45,12 @@ Format ini mengikuti prinsip [Keep a Changelog](https://keepachangelog.com/id/1.
 
 ### Fixed
 
+- Setiap layar ujian hanya menyimpan soal yang diubah di layar itu, jadi tab lama atau kiriman yang terlambat tidak lagi menghapus jawaban lain.
+- Tambahan menit kini dapat membuka lagi sesi yang ditutup otomatis karena waktu habis, misalnya setelah listrik padam. Jawaban yang belum sempat terkirim tetap disimpan di komputer peserta dan dikirim setelah dibuka, dan layar peserta kembali ke soal dengan sendirinya. Waktu yang sudah habis ditambah mulai saat itu.
+- Perpanjang Jadwal menyebutkan berapa peserta yang sudah ditutup otomatis dan tetap tertutup.
+- Waktu yang ditambah tepat saat peserta menekan mulai kini ikut berlaku untuk peserta itu.
+- Peserta yang pengerjaannya dihapus pengawas mendapat penjelasan dan tautan ke daftar ujian.
+- Memuat ulang halaman ujian tidak lagi dapat tercatat sebagai meninggalkan halaman.
 - **Perlu dicek:** menu yang dimatikan untuk suatu role kini juga menutup fungsinya di server. Token memerlukan menu Paket Ujian, pantauan ujian memerlukan menu Peserta atau Paket Ujian, dan menghapus hasil memerlukan menu Paket Ujian atau Hasil.
 - Kode token tidak lagi terkirim ke Evaluator atau role tanpa menu Paket Ujian.
 - Login hanya memberi tahu bahwa akun nonaktif bila passwordnya benar.

@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   SESSION_STATES,
   canTransitionSession,
+  isClosedByDeadline,
   isSessionActive,
   isSessionFinished,
   isSessionTerminal,
@@ -158,6 +159,7 @@ test("results are released only after the exam ended and nobody is still working
 test("exam screen phase preserves the kerjakan render order", () => {
   const base = { examLocked: false, user: {}, ujian: {}, sesiDicari: true, sesi: {}, soalReady: true };
   assert.equal(examScreenPhase({ ...base, examLocked: true }), "locked", "lock wins over everything");
+  assert.equal(examScreenPhase({ ...base, removed: true, sesi: null }), "removed");
   assert.equal(examScreenPhase({ ...base, user: null }), "no-user");
   assert.equal(examScreenPhase({ ...base, ujian: undefined }), "no-exam");
   assert.equal(examScreenPhase({ ...base, sesiDicari: false }), "loading");
@@ -226,4 +228,12 @@ test("generic request machine covers login/import/upload flows", () => {
   assert.equal(s, "error");
   s = nextRequestState(s, "start");
   assert.equal(s, "running", "retry from error");
+});
+
+test("only a closing at exactly the personal deadline counts as closed by time", () => {
+  const sesi = { status: "selesai", endsAt: 100, selesaiAt: 100 };
+  assert.equal(isClosedByDeadline(sesi), true);
+  for (const lain of [{ status: "sedang" }, { selesaiAt: 101 }, { selesaiAt: 99 }, { gradedAt: 200 }, { endsAt: undefined, selesaiAt: undefined }]) {
+    assert.equal(isClosedByDeadline({ ...sesi, ...lain }), false);
+  }
 });

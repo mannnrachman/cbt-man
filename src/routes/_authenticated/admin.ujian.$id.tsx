@@ -368,6 +368,13 @@ function UjianEditor() {
 
       setU((prev) => prev ? { ...prev, endAt: newEndAt } : prev);
       toast.success("Jadwal ujian berhasil diperpanjang");
+      if (res.tertutup > 0) {
+        toast.warning(
+          `${res.tertutup} peserta sudah ditutup otomatis karena waktunya habis dan tetap tertutup. ` +
+          "Bila mereka perlu melanjutkan, buka halaman Peserta ujian ini, pilih yang ditutup otomatis, lalu beri tambahan menit.",
+          { duration: 30_000 },
+        );
+      }
       invalidateReposCache();
       void hydrateRepos().catch(() => undefined);
       setExtendOpen(false);
