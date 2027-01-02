@@ -45,6 +45,11 @@ Format ini mengikuti prinsip [Keep a Changelog](https://keepachangelog.com/id/1.
 
 ### Fixed
 
+- Panel staf tetap terbuka normal pada ribuan sesi ujian; salinan soal dan jawaban hanya diambil saat halaman membutuhkannya.
+- Membuka panel staf tidak lagi membuat penyimpanan jawaban peserta tertahan belasan detik.
+- Kegagalan memuat data panel selalu tampil sebagai galat dengan tombol "Coba lagi", dan pengaturan tidak dapat disimpan pada keadaan itu.
+- File tidak dapat dihapus selama pemakaiannya belum diketahui.
+- **Migrasi database:** index baru pada opsi jawaban agar membuka file soal tidak menahan server.
 - Zona waktu kini dapat dipilih Super Admin di Pengaturan, untuk zona mana pun di dunia termasuk yang mengenal jam musim panas. Semua jam, isian jadwal, dan laporan mengikutinya, apa pun zona komputernya. Jadwal yang sudah dibuat tetap berlangsung pada saat yang sama. Instalasi yang ada memakai WIB.
 - Soal, kunci, dan pilihan jawaban dibekukan sejak peserta pertama mulai. Peserta setelah perpanjangan atau susulan menerima soal yang sama walaupun bank soal sudah diubah atau dihapus.
 - Jam mulai, jam selesai, dan durasi ujian terbit dapat diubah selama ujian belum mulai; setelah itu waktu hanya dapat ditambah.

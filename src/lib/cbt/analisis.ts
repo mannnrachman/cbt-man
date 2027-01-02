@@ -1,5 +1,5 @@
 // Analisis butir soal — pure functions
-import type { SesiUjian, Soal } from "./types";
+import type { SesiAnalisis, Soal } from "./types";
 
 export type ButirSoalStat = {
   soalId: string;
@@ -22,12 +22,12 @@ function isCorrect(j: { jawabanIds: string[] }, soal: Soal): boolean {
 }
 
 export function analisisButir(
-  sesisSelesai: SesiUjian[],
-  soalUntuk: (sesi: SesiUjian) => (soalId: string) => Soal | undefined,
+  sesisSelesai: SesiAnalisis[],
+  soalUntuk: (sesi: SesiAnalisis) => (soalId: string) => Soal | undefined,
 ): ButirSoalStat[] {
   // Dinilai dengan soal yang diterima tiap peserta, bukan isi bank saat ini.
   const cari = new Map(sesisSelesai.map((sesi) => [sesi, soalUntuk(sesi)]));
-  const benarPada = (sesi: SesiUjian, soalId: string) => {
+  const benarPada = (sesi: SesiAnalisis, soalId: string) => {
     const j = sesi.jawaban.find((x) => x.soalId === soalId);
     const soal = cari.get(sesi)?.(soalId);
     return !!j && !!soal && isCorrect(j, soal);

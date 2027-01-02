@@ -4,10 +4,13 @@ import {
   Outlet,
   redirect,
   Link,
+  useRouter,
   useRouterState,
+  type ErrorComponentProps,
 } from "@tanstack/react-router";
+import { configRepo, hydrateRepos, useLoadFailed } from "@/lib/cbt/repos";
+import { GagalMuat } from "@/components/cbt/MuatData";
 import { useAuthStore } from "@/lib/cbt/auth-store";
-import { configRepo, hydrateRepos } from "@/lib/cbt/repos";
 import { type AppConfig, type NavKey, type Role } from "@/lib/cbt/types";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -228,11 +231,8 @@ export const Route = createFileRoute("/_authenticated/admin")({
     const user = (context as { user: RouteUser }).user;
     if (user.role === "mahasiswa") throw redirect({ to: "/peserta" });
 
-    try {
-      await hydrateRepos();
-    } catch {
-      // gunakan cache terakhir/default agar guard tetap deterministik
-    }
+    // Kegagalan diteruskan ke AdminLoadError: panel tanpa data terlihat seperti datanya hilang.
+    await hydrateRepos();
 
     const cfg = configRepo.get();
     if (!canAccessAdminPath(user, location.pathname, cfg)) {
@@ -240,12 +240,34 @@ export const Route = createFileRoute("/_authenticated/admin")({
     }
   },
   component: AdminLayout,
+  errorComponent: AdminLoadError,
 });
+
+function AdminLoadError({ error }: ErrorComponentProps) {
+  const router = useRouter();
+  const sibuk = useRouterState({ select: (s) => s.isLoading });
+  const loadFailed = useLoadFailed();
+  // Hanya keadaan saat galat muncul: nilainya berubah begitu "Coba lagi" berhasil.
+  const [gagalMuat] = useState(loadFailed);
+  useEffect(() => console.error(error), [error]);
+  // Galat lain di halaman panel tetap ditangani halaman galat umum.
+  if (!gagalMuat) throw error;
+  return (
+    <main className="flex min-h-screen items-center justify-center bg-background p-4">
+      <GagalMuat
+        pesan="Panel tidak dapat ditampilkan karena datanya gagal dimuat dari server. Data yang tersimpan tidak berubah."
+        sibuk={sibuk}
+        onUlangi={() => void router.invalidate()}
+      />
+    </main>
+  );
+}
 
 function AdminLayout() {
   const { user } = Route.useRouteContext();
   const logout = useAuthStore((s) => s.logout);
   const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const loadFailed = useLoadFailed();
   const cfg = configRepo.get();
   const appName = cfg.appName;
 
@@ -487,6 +509,12 @@ function AdminLayout() {
             </div>
           </header>
           <main className="flex-1 p-4 lg:p-6">
+            {loadFailed && (
+              <div role="alert" className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-destructive/30 bg-destructive/10 p-4 text-sm font-medium text-destructive">
+                Data terbaru gagal dimuat. Yang tampil bisa berbeda dari data di server.
+                <Button variant="outline" size="sm" onClick={() => window.location.reload()}>Muat ulang</Button>
+              </div>
+            )}
             <Outlet />
           </main>
         </div>

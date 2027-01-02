@@ -7,7 +7,8 @@ import {
   getObjectURL,
   type FileMeta,
 } from "@/lib/cbt/files";
-import { unitAkademikRepo, soalRepo } from "@/lib/cbt/repos";
+import { unitAkademikRepo } from "@/lib/cbt/repos";
+import { muatPemakaianFile, useDetail } from "@/lib/cbt/detail";
 import type { UnitAkademik } from "@/lib/cbt/types";
 import { useAuthStore } from "@/lib/cbt/auth-store";
 import { Card, CardContent } from "@/components/ui/card";
@@ -17,6 +18,7 @@ import { toast } from "sonner";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { AdminPage, AdminPageHeader } from "@/components/cbt/AdminPage";
+import { GagalMuat } from "@/components/cbt/MuatData";
 import { useConfirmDialog } from "@/components/cbt/ConfirmDialog";
 
 export const Route = createFileRoute("/_authenticated/admin/files")({
@@ -50,24 +52,8 @@ function FilesPage() {
   const selectedManualBucket = manualBuckets.find((bucket) => selectedFolder === `bucket:${bucket.id}`);
   const myJurusan = jurusans.find(j => j.id === myJurusanId);
 
-  // Pre-calculate Usage Map
-  const usageMap = useMemo(() => {
-    const map: Record<string, number> = {};
-    soalRepo.all().forEach(s => {
-      let text = (s.detail || "") + " " + (s.pembahasan || "");
-      s.jawaban.forEach(j => text += " " + (j.detail || ""));
-      const re = /file:\/\/([a-zA-Z0-9_-]+)/g;
-      let match;
-      while ((match = re.exec(text)) !== null) {
-         const id = match[1];
-         map[id] = (map[id] || 0) + 1;
-      }
-      if (s.audioFileId) {
-         map[s.audioFileId] = (map[s.audioFileId] || 0) + 1;
-      }
-    });
-    return map;
-  }, [files]); 
+  const pemakaian = useDetail(["pemakaian-file"], muatPemakaianFile);
+  const usageMap = pemakaian.isSuccess ? pemakaian.data : null;
 
   async function refresh() {
     const list = await listFiles();
@@ -236,6 +222,10 @@ function FilesPage() {
         }
       />
 
+      {pemakaian.isError && (
+        <GagalMuat pesan={`Pemakaian file belum diketahui. ${pemakaian.error.message}`} sibuk={pemakaian.isFetching} onUlangi={() => void pemakaian.refetch()} />
+      )}
+
       <div className="flex flex-col sm:flex-row gap-4 sm:items-center pb-2">
         <div className="relative w-full sm:w-64 shrink-0">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
@@ -350,7 +340,7 @@ function FilesPage() {
       ) : (
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4 mt-4">
           {filteredFiles.map((f) => {
-            const usage = usageMap[f.id] || 0;
+            const usage = usageMap ? (usageMap[f.id] ?? 0) : null;
             return (
               <Card key={f.id} className="group overflow-hidden border border-border hover:border-primary/50 dark:hover:border-primary/50 hover:shadow-primary/5 transition-all duration-300 ease-spring bg-card rounded-lg flex flex-col">
                 <div className="relative h-40 bg-muted/80 flex flex-col items-center justify-center p-2 border-b border-border overflow-hidden group/media">
@@ -374,7 +364,11 @@ function FilesPage() {
                   
                   {/* Usage Badge */}
                   <div className="absolute top-2 left-2 z-10">
-                    {usage > 0 ? (
+                    {usage === null ? (
+                      <span className="inline-flex items-center gap-1 rounded bg-muted/90 px-1.5 py-0.5 text-label font-semibold text-muted-foreground border border-border">
+                        {pemakaian.isError ? "Pemakaian tidak diketahui" : "Memeriksa pemakaian…"}
+                      </span>
+                    ) : usage > 0 ? (
                       <span className="inline-flex items-center gap-1 rounded bg-muted/90 px-1.5 py-0.5 text-label font-semibold text-muted-foreground border border-border">
                         Dipakai di {usage} soal
                       </span>
@@ -392,6 +386,10 @@ function FilesPage() {
                       variant="secondary" 
                       className="h-9 w-9 rounded-full scale-75 opacity-0 group-hover:opacity-100 transition-all duration-300 ease-spring delay-75 hover:bg-destructive/10 hover:text-destructive"
                       onClick={async () => {
+                        if (usage === null) {
+                          toast.error("Pemakaian file ini belum diketahui. Muat ulang data pemakaian sebelum menghapus file.");
+                          return;
+                        }
                         if (usage > 0) {
                           toast.error(`Aksi File ini sedang digunakan di ${usage} soal. Hapus dari soal terlebih dahulu sebelum menghapus file.`);
                           return;

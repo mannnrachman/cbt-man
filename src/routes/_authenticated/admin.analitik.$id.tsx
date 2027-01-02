@@ -1,10 +1,12 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { createFileRoute, Link, useParams } from "@tanstack/react-router";
-import { ujianRepo, sesiRepo, usersRepo, hydrateRepos, mataKuliahRepo, semesterRepo, unitAkademikRepo, deleteAllExamSessions, gradeEssay, esaiBelumDinilai, soalUntukSesi } from "@/lib/cbt/repos";
+import { ujianRepo, sesiRepo, usersRepo, muatSesiDetail, sesiDetailById, mataKuliahRepo, semesterRepo, unitAkademikRepo, deleteAllExamSessions, gradeEssay, esaiBelumDinilai, soalUntukSesi } from "@/lib/cbt/repos";
 import { formatWaktu, formatWaktuEkspor, ZONA } from "@/lib/cbt/time";
 import { jawabanBenar, statusNilai } from "@/lib/cbt/scoring";
 import { StatusBadge } from "@/components/cbt/StatusBadge";
 import { exportSheet, stripHtml } from "@/lib/cbt/excel";
+import { muatSesiAnalisis, useDetail } from "@/lib/cbt/detail";
+import { MuatData } from "@/components/cbt/MuatData";
 import { analisisButir, labelKesukaran, labelDiskriminasi } from "@/lib/cbt/analisis";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -14,7 +16,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { AdminPage, AdminPageHeader } from "@/components/cbt/AdminPage";
 import { ConfirmDialog } from "@/components/cbt/ConfirmDialog";
 import { Trash2, Pencil, X, BookOpen, Clock, FileText, CheckCircle2, Sparkles, AlertTriangle, TrendingUp, Printer, Download, ArrowLeft } from "lucide-react";
-import { useState, useEffect } from "react";
+import { useState, type ReactNode } from "react";
 import { RichView } from "@/components/cbt/RichEditor";
 import { toast } from "sonner";
 import {
@@ -27,16 +29,9 @@ import {
   ResponsiveContainer,
   Cell
 } from "recharts";
-import type { JawabanSesi, Ujian, SesiUjian } from "@/lib/cbt/types";
+import type { JawabanSesi, Ujian, SesiAnalisis, SesiDetail, SesiRingkas } from "@/lib/cbt/types";
 
 export const Route = createFileRoute("/_authenticated/admin/analitik/$id")({
-  loader: async () => {
-    try {
-      await hydrateRepos();
-    } catch {
-      // Fallback
-    }
-  },
   component: HasilUjian,
 });
 
@@ -114,7 +109,13 @@ function HasilUjian() {
   );
 }
 
-function DaftarPesertaTab({ ujian, sesis, refresh }: { ujian: Ujian, sesis: SesiUjian[], refresh: () => void }) {
+/** Jawaban dan salinan soal satu sesi, diambil saat lembarnya dibuka. */
+function MuatSesi({ id, children }: { id: string; children: (sesi: SesiDetail) => ReactNode }) {
+  const query = useDetail(["sesi", id], () => muatSesiDetail(id));
+  return <MuatData query={query}>{(sesi) => children(sesiDetailById(id) ?? sesi)}</MuatData>;
+}
+
+function DaftarPesertaTab({ ujian, sesis, refresh }: { ujian: Ujian, sesis: SesiRingkas[], refresh: () => void }) {
   const users = usersRepo.all();
   const [openId, setOpenId] = useState<string | null>(null);
   const [editIdx, setEditIdx] = useState<number | null>(null);
@@ -294,10 +295,8 @@ function DaftarPesertaTab({ ujian, sesis, refresh }: { ujian: Ujian, sesis: Sesi
         </CardContent>
       </Card>
       
-      {openId &&
-        (() => {
-          const s = sesis.find((x) => x.id === openId);
-          if (!s) return null;
+      {openId && (
+        <MuatSesi key={openId} id={openId}>{(s) => {
           const cariSoal = soalUntukSesi(s);
           return (
             <div className="mt-4 duration-200">
@@ -384,7 +383,8 @@ function DaftarPesertaTab({ ujian, sesis, refresh }: { ujian: Ujian, sesis: Sesi
               </Card>
             </div>
           );
-        })()}
+        }}</MuatSesi>
+      )}
 
       <ConfirmDialog
         open={deleteId !== null}
@@ -411,7 +411,8 @@ function DaftarPesertaTab({ ujian, sesis, refresh }: { ujian: Ujian, sesis: Sesi
   );
 }
 
-function ExamReportTab({ ujian, sesis }: { ujian: Ujian, sesis: SesiUjian[] }) {
+function ExamReportTab({ ujian, sesis }: { ujian: Ujian, sesis: SesiRingkas[] }) {
+  const [mengunduh, setMengunduh] = useState(false);
   const completed = sesis.filter(s => s.status === "selesai");
   const total = completed.length;
   
@@ -476,7 +477,18 @@ function ExamReportTab({ ujian, sesis }: { ujian: Ujian, sesis: SesiUjian[] }) {
     ]);
   }
 
-  function exportAnalisisExcel() {
+  async function exportAnalisisExcel() {
+    setMengunduh(true);
+    try {
+      tulisAnalisisExcel(await muatSesiAnalisis(ujian.id));
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Analisis gagal diunduh.");
+    } finally {
+      setMengunduh(false);
+    }
+  }
+
+  function tulisAnalisisExcel(completed: SesiAnalisis[]) {
     const users = usersRepo.all();
     const stats = analisisButir(completed, soalUntukSesi);
     
@@ -535,8 +547,8 @@ function ExamReportTab({ ujian, sesis }: { ujian: Ujian, sesis: SesiUjian[] }) {
           <Button onClick={exportRekapExcel} variant="outline" className="gap-2">
             <Download className="h-4 w-4" /> Download Rekap
           </Button>
-          <Button onClick={exportAnalisisExcel} variant="outline" className="gap-2">
-            <Download className="h-4 w-4" /> Download Analisis
+          <Button onClick={exportAnalisisExcel} disabled={mengunduh} variant="outline" className="gap-2">
+            <Download className="h-4 w-4" /> {mengunduh ? "Menyiapkan..." : "Download Analisis"}
           </Button>
           <Button onClick={() => window.print()} variant="outline" className="gap-2">
             <Printer className="h-4 w-4" /> Cetak Laporan
@@ -599,7 +611,7 @@ function ExamReportTab({ ujian, sesis }: { ujian: Ujian, sesis: SesiUjian[] }) {
   );
 }
 
-function AiInsightTab({ ujian, sesis }: { ujian: Ujian, sesis: SesiUjian[] }) {
+function AiInsightTab({ ujian, sesis }: { ujian: Ujian, sesis: SesiRingkas[] }) {
   const [analyzing, setAnalyzing] = useState(false);
   const [report, setReport] = useState<any>(null);
 

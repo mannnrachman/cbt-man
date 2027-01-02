@@ -1,8 +1,10 @@
 import { createFileRoute, Link, useParams } from "@tanstack/react-router";
 import { useState } from "react";
-import { hydrateRepos, topikRepo, modulRepo, soalRepo } from "@/lib/cbt/repos";
+import { topikRepo, modulRepo, soalRepo } from "@/lib/cbt/repos";
+import { muatSoalTopik, useDetail } from "@/lib/cbt/detail";
+import { MuatData } from "@/components/cbt/MuatData";
 import { uid } from "@/lib/cbt/storage";
-import type { Soal, TipeSoal, Kesulitan, Jawaban } from "@/lib/cbt/types";
+import type { Soal, TipeSoal, Kesulitan, Jawaban, Modul, Topik } from "@/lib/cbt/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -26,21 +28,12 @@ const TIPE_LABEL: Record<TipeSoal, string> = {
 const KES_LABEL: Record<Kesulitan, string> = { mudah: "Mudah", sedang: "Sedang", sulit: "Sulit" };
 
 function SoalPage() {
-  const { confirm, dialog } = useConfirmDialog();
   const { id: topikId } = useParams({ from: "/_authenticated/admin/topik/$id/soal" });
   const topik = topikRepo.byId(topikId);
   const modul = topik ? modulRepo.byId(topik.modulId) : null;
   const user = useAuthStore((s) => s.user);
   const allowed = isTopikAllowed(user, topikId);
-  const [soals, setSoals] = useState<Soal[]>(soalRepo.all().filter((s) => s.topikId === topikId));
-  const [query, setQuery] = useState("");
-  const [tipe, setTipe] = useState<string>("all");
-  const [kes, setKes] = useState<string>("all");
-  const [open, setOpen] = useState(false);
-  const [editing, setEditing] = useState<Soal | null>(null);
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [moveDialogOpen, setMoveDialogOpen] = useState(false);
-  const [targetTopikId, setTargetTopikId] = useState<string>("");
+  const query = useDetail(["soal", topikId], () => muatSoalTopik(topikId));
 
   if (!topik || !modul) return (
     <div className="flex flex-col items-center justify-center py-20 text-center">
@@ -56,29 +49,42 @@ function SoalPage() {
     </div>
   );
 
-  /** Perubahan yang ditolak server dikembalikan; pesannya sudah ditampilkan repo. */
-  async function restore() {
-    await hydrateRepos().catch(() => undefined);
-    refresh();
-  }
-  function refresh() {
-    setSoals(soalRepo.all().filter((s) => s.topikId === topikId));
+  return <MuatData query={query}>{(soals) => <DaftarSoal key={topikId} topik={topik} modul={modul} soals={soals} muatUlang={async () => { await query.refetch(); }} />}</MuatData>;
+}
+
+function DaftarSoal({ topik, modul, soals, muatUlang }: { topik: Topik; modul: Modul; soals: Soal[]; muatUlang: () => Promise<void> }) {
+  const topikId = topik.id;
+  const user = useAuthStore((s) => s.user);
+  const { confirm, dialog } = useConfirmDialog();
+  const [query, setQuery] = useState("");
+  const [tipe, setTipe] = useState<string>("all");
+  const [kes, setKes] = useState<string>("all");
+  const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState<Soal | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [moveDialogOpen, setMoveDialogOpen] = useState(false);
+  const [targetTopikId, setTargetTopikId] = useState<string>("");
+
+  /** Selalu dari server, jadi perubahan yang ditolak ikut dikembalikan; pesannya sudah ditampilkan repo. */
+  async function refresh() {
+    await muatUlang();
     setSelectedIds([]);
   }
   async function remove(id: string) {
     if (!(await confirm({ title: "Hapus soal", description: "Hapus soal?", confirmLabel: "Hapus" }))) return;
     soalRepo.remove(id);
-    if ((await soalRepo.flush()).ok) { refresh(); toast.success("Soal dihapus"); }
-    else await restore();
+    const { ok } = await soalRepo.flush();
+    await refresh();
+    if (ok) toast.success("Soal dihapus");
   }
   async function handleBulkDelete() {
     if (!(await confirm({ title: "Hapus soal terpilih", description: `Hapus ${selectedIds.length} soal terpilih secara permanen?`, confirmLabel: "Hapus" }))) return;
     for (const id of selectedIds) {
       soalRepo.remove(id);
-      if (!(await soalRepo.flush()).ok) return restore();
+      if (!(await soalRepo.flush()).ok) return refresh();
     }
     toast.success(`${selectedIds.length} soal berhasil dihapus`);
-    refresh();
+    await refresh();
   }
 
   async function handleBulkMove() {
@@ -90,15 +96,15 @@ function SoalPage() {
     if (!targetTopik) return;
 
     for (const id of selectedIds) {
-      const s = soalRepo.byId(id);
+      const s = soals.find((item) => item.id === id);
       if (!s) continue;
       soalRepo.upsert({ ...s, topikId: targetTopikId });
-      if (!(await soalRepo.flush()).ok) return restore();
+      if (!(await soalRepo.flush()).ok) return refresh();
     }
     toast.success(`${selectedIds.length} soal berhasil dipindahkan ke ${targetTopik.nama}`);
     setMoveDialogOpen(false);
     setTargetTopikId("");
-    refresh();
+    await refresh();
   }
 
   const shown = soals.filter((s) =>
@@ -438,8 +444,6 @@ function SoalDialog({
     setSaving(true);
     soalRepo.upsert(soal);
     const result = await soalRepo.flush();
-    // Tunggu data server kembali agar versi yang ditolak tidak tertinggal di daftar.
-    if (!result.ok) await hydrateRepos().catch(() => undefined);
     setSaving(false);
     if (!result.ok) return;
     toast.success("Soal disimpan");

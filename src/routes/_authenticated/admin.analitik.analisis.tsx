@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
-import { sesiRepo, ujianRepo, soalUntukSesi, mataKuliahRepo, semesterRepo, usersRepo } from "@/lib/cbt/repos";
+import { ujianRepo, soalUntukSesi, mataKuliahRepo, semesterRepo, usersRepo } from "@/lib/cbt/repos";
 
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -14,6 +14,8 @@ import {
 } from "@/components/ui/select";
 import { Download, Target, PercentSquare, AlertCircle } from "lucide-react";
 import { analisisButir, labelKesukaran, labelDiskriminasi } from "@/lib/cbt/analisis";
+import { muatSesiAnalisis, useDetail } from "@/lib/cbt/detail";
+import { MuatData } from "@/components/cbt/MuatData";
 import { exportSheet, stripHtml } from "@/lib/cbt/excel";
 import { RichView } from "@/components/cbt/RichEditor";
 
@@ -25,12 +27,14 @@ function AnalisisPage() {
   const ujians = ujianRepo.all();
   const [ujianId, setUjianId] = useState(ujians[0]?.id ?? "");
 
-  const sesis = sesiRepo
-    .all()
-    .filter((s) => s.ujianId === ujianId && s.status === "selesai");
-  const stats = analisisButir(sesis, soalUntukSesi);
+  const query = useDetail(["analisis", ujianId], async () => {
+    const sesis = ujianId ? await muatSesiAnalisis(ujianId) : [];
+    return { sesis, stats: analisisButir(sesis, soalUntukSesi) };
+  });
 
   function exportExcel() {
+    if (!query.isSuccess) return;
+    const { sesis, stats } = query.data;
     const selectedUjian = ujians.find((u) => u.id === ujianId);
     const mk = selectedUjian?.mataKuliahId ? mataKuliahRepo.byId(selectedUjian.mataKuliahId) : null;
     const smt = selectedUjian?.semesterId ? semesterRepo.byId(selectedUjian.semesterId) : null;
@@ -128,17 +132,19 @@ function AnalisisPage() {
               </SelectContent>
             </Select>
           </div>
-          <Button onClick={exportExcel} disabled={stats.length === 0}>
+          <Button onClick={exportExcel} disabled={!query.isSuccess || query.data.stats.length === 0}>
             <Download className="mr-1.5 h-4 w-4" />
             Export Excel
           </Button>
-          <span className="text-label text-muted-foreground self-center">
-            {sesis.length} sesi selesai · {stats.length} soal dianalisis
-          </span>
+          {query.isSuccess && (
+            <span className="text-label text-muted-foreground self-center">
+              {query.data.sesis.length} sesi selesai · {query.data.stats.length} soal dianalisis
+            </span>
+          )}
         </CardContent>
       </Card>
 
-      <div className="space-y-4">
+      <MuatData query={query}>{({ stats }) => <div className="space-y-4">
         {stats.map((s, i) => {
           const soal = s.soal;
           return (
@@ -220,7 +226,7 @@ function AnalisisPage() {
             Belum ada sesi selesai untuk dianalisis.
           </div>
         )}
-      </div>
+      </div>}</MuatData>
     </div>
   );
 }

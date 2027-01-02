@@ -6,7 +6,7 @@
 
 import type { User, Ujian } from "./types";
 import { isExamManagerRole } from "./roles";
-import { topikRepo, soalRepo, modulRepo, ujianRepo } from "./repos";
+import { topikRepo, modulRepo, ujianRepo } from "./repos";
 
 export function isUnrestricted(user: User | null | undefined): boolean {
   if (!user) return false;
@@ -61,11 +61,6 @@ export function isTopikAllowed(user: User | null | undefined, topikId: string): 
 export function visibleTopiks(user: User | null | undefined) {
   const all = topikRepo.all();
   return all.filter((t) => isTopikAllowed(user, t.id));
-}
-
-export function visibleSoals(user: User | null | undefined) {
-  const all = soalRepo.all();
-  return all.filter((s) => isTopikAllowed(user, s.topikId));
 }
 
 export function visibleModuls(user: User | null | undefined) {

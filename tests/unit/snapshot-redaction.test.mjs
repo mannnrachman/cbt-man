@@ -114,7 +114,7 @@ test("participant snapshot never includes the exam token inventory", () => {
 
 test("operator snapshot applies Mata Kuliah scope instead of treating empty topic scope as global", () => {
   const snapshot = read("src/lib/server/repos/snapshot.ts");
-  const fnIdx = snapshot.indexOf("export function operatorSnapshot(");
+  const fnIdx = snapshot.indexOf("export async function operatorSnapshot(");
   assert.ok(fnIdx > 0, "operatorSnapshot must exist");
   const body = snapshot.slice(fnIdx, snapshot.indexOf("export function pesertaSnapshot(", fnIdx));
   assert.match(body, /caller\.mataKuliahIds/);

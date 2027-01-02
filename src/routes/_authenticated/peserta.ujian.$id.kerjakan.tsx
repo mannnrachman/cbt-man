@@ -1,5 +1,5 @@
 import { useAuthStore } from "@/lib/cbt/auth-store";
-import { soalBySessionId, sesiRepo, ujianRepo, getParticipantSessionState, invalidateReposCache, hydrateRepos, saveParticipantSession, type ParticipantSaveResult } from "@/lib/cbt/repos";
+import { soalBySessionId, sesiPesertaRepo, ujianRepo, getParticipantSessionState, invalidateReposCache, hydrateRepos, saveParticipantSession, type ParticipantSaveResult } from "@/lib/cbt/repos";
 import { restoreAnswers, retryDelay, unsavedAnswers, writeAnswerBackup } from "@/lib/cbt/answer-backup";
 import { serverNow } from "@/lib/cbt/server-clock";
 import { armExamAlarm, startExamAlarm, stopExamAlarm } from "@/lib/cbt/exam-alarm";
@@ -117,7 +117,7 @@ function RouteComponent() {
   // dimuat ulang dari server.
   useEffect(() => {
     if (!user || !ujian || sesiRef.current) return;
-    const active = sesiRepo.all().find(
+    const active = sesiPesertaRepo.all().find(
       (x) => x.ujianId === ujian.id && x.pesertaId === user.id && x.status === "sedang"
     );
     if (active) {

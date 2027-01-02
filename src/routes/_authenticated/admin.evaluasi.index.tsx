@@ -1,11 +1,10 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
 import { useState } from "react";
-import { sesiRepo, ujianRepo, mataKuliahRepo, soalUntukSesi } from "@/lib/cbt/repos";
+import { sesiRepo, ujianRepo, mataKuliahRepo } from "@/lib/cbt/repos";
 import { formatTanggal } from "@/lib/cbt/time";
 import { useAuthStore } from "@/lib/cbt/auth-store";
 import { visibleUjians } from "@/lib/cbt/access";
-import { esaiSesi } from "@/lib/cbt/scoring";
 import { AdminPage, AdminPageHeader } from "@/components/cbt/AdminPage";
 import { ClipboardCheck, Calendar, BookOpen, ChevronRight, CheckCircle2, Search } from "lucide-react";
 import { Input } from "@/components/ui/input";
@@ -40,10 +39,9 @@ function EvaluasiList() {
     const ujianMap = new Map<string, { ujian: any, mk: any, totalSesi: number, belumSesi: number, totalEssay: number, belumEssay: number }>();
 
     sesis.forEach(s => {
-      const essays = esaiSesi(s, soalUntukSesi(s));
-      if (essays.length === 0) return;
+      if (s.jumlahEsai === 0) return;
 
-      const belumCount = essays.filter((j) => typeof j.skor !== "number").length;
+      const belumCount = s.esaiBelumDinilai;
       
       if (!ujianMap.has(s.ujianId)) {
         const u = ujians.find(x => x.id === s.ujianId);
@@ -54,7 +52,7 @@ function EvaluasiList() {
       
       const entry = ujianMap.get(s.ujianId)!;
       entry.totalSesi += 1;
-      entry.totalEssay += essays.length;
+      entry.totalEssay += s.jumlahEsai;
       entry.belumEssay += belumCount;
       if (belumCount > 0) {
         entry.belumSesi += 1;

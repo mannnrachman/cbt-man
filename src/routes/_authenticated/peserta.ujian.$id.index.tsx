@@ -2,7 +2,7 @@ import { createFileRoute, Link, useParams, useNavigate } from "@tanstack/react-r
 import { useEffect, useState } from "react";
 import {
   ujianRepo,
-  sesiRepo,
+  sesiPesertaRepo,
   hydrateRepos,
   invalidateReposCache,
   claimExamToken,
@@ -126,13 +126,13 @@ function PreUjianContent({
   const jadwal = jadwalPribadi(ujian, khusus, now);
   const availability = getExamAvailabilityStatus(jadwal, now);
   const examAllowed = isExamAvailable(jadwal, now);
-  const sesiBerlangsung = sesiRepo
+  const sesiBerlangsung = sesiPesertaRepo
     .all()
     .find((s) => s.ujianId === ujian.id && s.pesertaId === user.id && isSessionResumable(s, now));
   const canOpen = examAllowed || !!sesiBerlangsung;
   const blockedMessage = getExamAvailabilityMessage(availability, jadwal);
 
-  const sesiSelesai = sesiRepo
+  const sesiSelesai = sesiPesertaRepo
     .all()
     .find((s) => s.ujianId === ujian.id && s.pesertaId === user.id && isSessionFinished(s.status));
 
