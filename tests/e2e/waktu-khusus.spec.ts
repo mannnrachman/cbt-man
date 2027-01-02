@@ -111,7 +111,8 @@ test("a make-up participant works after the end, with a warning, extra minutes, 
   await page.getByRole("checkbox").click();
   await page.getByRole("button", { name: "Mulai ujian" }).click();
   await expect(page.getByText("Soal waktu khusus")).toBeVisible();
-  await expect(page.getByText(/^(29|30):\d\d$/)).toBeVisible();
+  // Jam selesainya dibulatkan ke menit, jadi sisa waktunya dapat kurang dari 29 menit.
+  await expect(page.getByText(/^(28|29|30):\d\d$/)).toBeVisible();
 
   await login(page, staf);
   await page.goto(`/admin/ujian/${run}/peserta`);

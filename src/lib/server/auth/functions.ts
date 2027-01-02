@@ -39,10 +39,12 @@ export const loginServer = createServerFn({ method: "POST" })
 			where: { username: data.username },
 		});
 		const invalidCreds = { ok: false as const, error: "Username atau password salah" };
-		if (!user || !user.aktif || !(await verifyPassword(data.password, user.passwordHash))) {
+		const passwordCocok = !!user && (await verifyPassword(data.password, user.passwordHash));
+		if (!passwordCocok || !user.aktif) {
 			recordRateLimit(ip, "login:ip");
 			recordRateLimit(username, "login:user");
-			if (user && !user.aktif) return { ok: false as const, error: "Akun dinonaktifkan" };
+			// Hanya pemilik password yang diberi tahu, supaya orang lain tidak dapat menebak akun yang ada.
+			if (passwordCocok) return { ok: false as const, error: "Akun dinonaktifkan" };
 			return invalidCreds;
 		}
 

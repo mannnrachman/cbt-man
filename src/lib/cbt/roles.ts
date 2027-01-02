@@ -26,5 +26,11 @@ export const OPERATOR_SESSION_KEYS: NavKey[] = [
   "leaderboard",
 ];
 
+/** Menu yang halamannya dapat menghapus hasil peserta. */
+export const HAPUS_SESI_KEYS: NavKey[] = ["ujian", "hasil"];
+
+/** Menu yang halamannya memantau dan menghentikan pengerjaan yang sedang berjalan. */
+export const PANTAU_KEYS: NavKey[] = ["peserta", "ujian"];
+
 /** Menu yang halamannya membuka dan menilai lembar jawaban satu peserta. */
 export const LEMBAR_JAWABAN_KEYS: NavKey[] = ["hasil", "evaluasi"];

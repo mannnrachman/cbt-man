@@ -18,7 +18,7 @@ import { requireAuditLog, writeAuditLog } from "../db/audit";
 import { DataError, pesanGalat } from "../db/galat";
 import { Prisma } from "@prisma/client";
 import { stringifyJson, toBigInt, toNumber, parseJson } from "../db/json";
-import { mapToken, mapUjian, mapWaktuKhusus } from "../repos/mappers";
+import { mapToken, mapUjian, mapWaktuKhusus, type UserRow } from "../repos/mappers";
 import { peringatanHasilTerbuka } from "../repos/result-release";
 import { getExamAvailabilityStatus, isExamAvailable, jadwalPribadi } from "@/lib/cbt/availability";
 import { parsePayload, tokenWriteSchema, ujianColumns, ujianWriteSchema } from "../repos/write-schemas";
@@ -342,7 +342,7 @@ export const mutateTokenServer = createServerFn({ method: "POST" })
 			const payload = parsePayload("token", tokenWriteSchema, action, data.payload);
 			
 			if (isExamManagerRole(caller.role)) {
-				if (!(await operatorHasNav(caller, "ujian")))
+				if (action === "bulkSet" || !(await operatorHasNav(caller, "ujian")))
 					return { ok: false as const, error: "Forbidden" };
 				const existing = await prisma.tokenUjian.findUnique({
 					where: { id: payload.id },
@@ -432,6 +432,10 @@ export function isValidTokenCode(code: string): boolean {
 	return true;
 }
 
+/** Token dikelola di menu Paket Ujian, jadi menu itu harus terbuka untuk rolenya. */
+const bolehKelolaToken = async (caller: UserRow) =>
+	caller.role === "super_admin" || (isExamManagerRole(caller.role) && (await operatorHasNav(caller, "ujian")));
+
 export const generateExamTokensServer = createServerFn({ method: "POST" })
 	.validator(
 		z.object({
@@ -447,14 +451,9 @@ export const generateExamTokensServer = createServerFn({ method: "POST" })
 		await seedIfNeeded();
 		const caller = await requireCaller();
 		if (!caller) return { ok: false as const, error: "Unauthorized" };
-		if (caller.role !== "super_admin" && !isExamManagerRole(caller.role)) {
+		if (!(await bolehKelolaToken(caller)) ||
+			(caller.role !== "super_admin" && !(await operatorCanTouchUjian(caller, data.ujianId)))) {
 			return { ok: false as const, error: "Forbidden" };
-		}
-
-		if (isExamManagerRole(caller.role)) {
-			if (!(await operatorCanTouchUjian(caller, data.ujianId))) {
-				return { ok: false as const, error: "Forbidden" };
-			}
 		}
 
 		const exam = await prisma.ujian.findUnique({ where: { id: data.ujianId } });
@@ -547,9 +546,7 @@ export const deleteExamTokenServer = createServerFn({ method: "POST" })
 			await seedIfNeeded();
 			const caller = await requireCaller();
 			if (!caller) return { ok: false as const, error: "Unauthorized" };
-			if (caller.role !== "super_admin" && !isExamManagerRole(caller.role)) {
-				return { ok: false as const, error: "Forbidden" };
-			}
+			if (!(await bolehKelolaToken(caller))) return { ok: false as const, error: "Forbidden" };
 
 			const token = await prisma.tokenUjian.findUnique({
 				where: { id: data.id },
@@ -697,8 +694,9 @@ export const fetchUjianByIdServer = createServerFn({ method: "POST" })
 
 		if (isOperatorRole(caller.role)) {
 			if (!(await operatorCanTouchUjian(caller, row.id))) return { ok: false as const, error: "Forbidden" };
-		} else if (caller.role === "mahasiswa") {
-			if (!(await pesertaCanTouchUjian(caller, row.id))) return { ok: false as const, error: "Forbidden" };
+		} else if (caller.role !== "super_admin") {
+			// Peserta memakai snapshotnya sendiri, yang menutup pengaturan hasil sampai waktunya.
+			return { ok: false as const, error: "Forbidden" };
 		}
 
 		return { ok: true as const, ujian: mapUjian(row) };

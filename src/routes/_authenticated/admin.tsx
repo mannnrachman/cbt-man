@@ -384,7 +384,7 @@ function AdminLayout() {
 
         {/* Sidebar */}
         <aside className={cn(
-            "shell-sidebar w-72 shrink-0 border-r border-border bg-card transition-[width] duration-200 lg:sticky lg:top-0 lg:block lg:h-screen lg:overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+            "shell-sidebar print:hidden w-72 shrink-0 border-r border-border bg-card transition-[width] duration-200 lg:sticky lg:top-0 lg:block lg:h-screen lg:overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
             sidebarCollapsed ? "lg:w-16" : "lg:w-72",
             mobileMenuOpen ? "fixed inset-y-0 left-0 z-50 h-screen overflow-y-auto" : "hidden",
           )} id="admin-sidebar">
@@ -493,7 +493,7 @@ function AdminLayout() {
                 size="icon"
                 title="Buka menu navigasi"
                 aria-label="Buka menu navigasi"
-                className="shrink-0 lg:hidden"
+                className="shrink-0 lg:hidden print:hidden"
                 onClick={() => setMobileMenuOpen(true)}
               >
                 <Menu className="h-5 w-5" />
@@ -518,7 +518,7 @@ function AdminLayout() {
                 </p>
               </div>
             </div>
-            <div className="flex shrink-0 items-center gap-2">
+            <div className="flex shrink-0 items-center gap-2 print:hidden">
               <div role="group" aria-label={`Akun ${user.namaLengkap}`} className="hidden max-w-[300px] items-center gap-2 px-2 sm:flex">
                 <span aria-hidden="true" className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-primary text-label font-semibold text-primary-foreground">
                   {userInitials}

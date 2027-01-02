@@ -133,7 +133,7 @@ export const getSesiAnalisisServer = createServerFn({ method: "GET" })
 		return { ok: true, soal, sesi, berikutnya: rows.length === SESI_PER_BAGIAN ? rows.at(-1)?.id : undefined };
 	});
 
-/** Berapa soal yang memakai tiap file, dalam cakupan pemanggil. */
+/** Berapa soal dan petunjuk ujian yang memakai tiap file, dalam cakupan pemanggil. */
 export const getPemakaianFileServer = createServerFn({ method: "GET" }).handler(
 	async (): Promise<{ ok: true; pemakaian: Record<string, number> } | Ditolak> => {
 		const caller = await stafDenganMenu(["files"]);
@@ -153,14 +153,31 @@ export const getPemakaianFileServer = createServerFn({ method: "GET" }).handler(
 		const topikIds = [...new Set(rows.map((row) => row.topikId))];
 		const boleh = await Promise.all(topikIds.map((id) => operatorCanTouchTopikId(caller, id)));
 		const topikBoleh = new Set(topikIds.filter((_, i) => boleh[i]));
-		const pemakaian: Record<string, number> = {};
-		for (const row of rows) {
-			if (!topikBoleh.has(row.topikId)) continue;
-			const teks = [row.detail, row.pembahasan, ...row.jawaban.map((j) => j.detail)].join(" ");
-			const fileIds = Array.from(teks.matchAll(/file:\/\/([a-zA-Z0-9_-]+)/g), (cocok) => cocok[1]);
-			if (row.audioFileId) fileIds.push(row.audioFileId);
-			for (const id of fileIds) pemakaian[id] = (pemakaian[id] ?? 0) + 1;
+		// Salinan soal ujian memakai file yang sama walaupun soalnya sudah diganti atau dihapus dari bank.
+		const ujian = await prisma.ujian.findMany({
+			where: { OR: [{ deskripsi: penanda }, { soalBeku: penanda }, { soalBeku: { contains: '"audioFileId":"' } }] },
+			select: { id: true, deskripsi: true, soalBeku: true },
+		});
+		const beku: Soal[] = [];
+		const petunjuk: Parameters<typeof fileDi>[0][] = [];
+		for (const { id, deskripsi, soalBeku } of ujian) {
+			if (!(await bolehLihatUjian(caller, id))) continue;
+			beku.push(...parseJson<Soal[]>(soalBeku, []));
+			petunjuk.push({ detail: deskripsi, jawaban: [] });
 		}
+		const fileDi = (soal: { detail: string; pembahasan?: string; audioFileId?: string | null; jawaban: { detail: string }[] }) => {
+			const teks = [soal.detail, soal.pembahasan, ...soal.jawaban.map((j) => j.detail)].join(" ");
+			const fileIds = Array.from(teks.matchAll(/file:\/\/([a-zA-Z0-9_-]+)/g), (cocok) => cocok[1]);
+			return soal.audioFileId ? [...fileIds, soal.audioFileId] : fileIds;
+		};
+		const hitung = (soal: Parameters<typeof fileDi>[0][]) => {
+			const jumlah: Record<string, number> = {};
+			for (const id of soal.flatMap(fileDi)) jumlah[id] = (jumlah[id] ?? 0) + 1;
+			return jumlah;
+		};
+		// Yang masih dipakai bank cukup dihitung dari bank, supaya soal yang sama tidak terhitung dua kali.
+		const pemakaian = { ...hitung(beku), ...hitung(rows.filter((row) => topikBoleh.has(row.topikId))) };
+		for (const [id, jumlah] of Object.entries(hitung(petunjuk))) pemakaian[id] = (pemakaian[id] ?? 0) + jumlah;
 		return { ok: true, pemakaian };
 	},
 );

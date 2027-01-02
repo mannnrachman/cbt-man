@@ -66,14 +66,15 @@ function FilesPage() {
     setFiles(list);
     const u: Record<string, string> = {};
     for (const f of list.filter((x) => x.mime.startsWith("image/") || x.mime.startsWith("audio/"))) {
-      const url = await getObjectURL(f.id);
+      const url = await getObjectURL(f.id).catch(() => null);
       if (url) u[f.id] = url;
     }
     setUrls(u);
   }
   
   useEffect(() => {
-    refresh();
+    refresh().catch((e) => toast.error(`Gagal memuat daftar file: ${pesanGagal(e)}`));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   async function createBucket() {
@@ -135,7 +136,7 @@ function FilesPage() {
       }
       
       if (successCount > 0) {
-        const folderName = selectedManualBucket?.nama ?? (targetJurusan ? jurusans.find((j) => j.id === targetJurusan)?.nama : "Global");
+        const folderName = selectedManualBucket?.nama ?? (targetJurusan ? jurusans.find((j) => j.id === targetJurusan)?.nama : isSuper ? "Global" : "Semua File");
         toast.success(`${successCount} file berhasil di-upload ke folder ${folderName}`);
         try {
           await refresh();
@@ -154,12 +155,6 @@ function FilesPage() {
     
     if (selectedManualBucket) {
       if (f.bucketId !== selectedManualBucket.id) return false;
-    } else if (!isSuper) {
-      if (myJurusanId) {
-        if (f.jurusanId !== myJurusanId) return false;
-      } else {
-        if (f.jurusanId) return false;
-      }
     } else {
       if (selectedFolder !== "all") {
         if (selectedFolder === "global") {
@@ -383,7 +378,7 @@ function FilesPage() {
                       </span>
                     ) : usage > 0 ? (
                       <span className="inline-flex items-center gap-1 rounded bg-muted/90 px-1.5 py-0.5 text-label font-semibold text-muted-foreground border border-border">
-                        Dipakai di {usage} soal
+                        Dipakai di {usage} tempat
                       </span>
                     ) : (
                       <span className="inline-flex items-center gap-1 rounded bg-muted/90 px-1.5 py-0.5 text-label font-semibold text-muted-foreground border border-border">
@@ -404,7 +399,7 @@ function FilesPage() {
                           return;
                         }
                         if (usage > 0) {
-                          toast.error(`Aksi File ini sedang digunakan di ${usage} soal. Hapus dari soal terlebih dahulu sebelum menghapus file.`);
+                          toast.error(`File ini masih dipakai di ${usage} tempat (soal atau petunjuk ujian), jadi tidak dapat dihapus.`);
                           return;
                         }
                         if (!(await confirm({ title: "Hapus file", description: `Hapus file ${f.name} secara permanen?`, confirmLabel: "Hapus" }))) return;

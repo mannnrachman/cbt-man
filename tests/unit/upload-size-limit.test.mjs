@@ -8,7 +8,7 @@ function read(rel) {
 
 test("uploadStoredFile compares decoded buffer size to the documented max", () => {
   const src = read("src/lib/server/files/functions.ts");
-  assert.match(src, /const MAX_STORED_FILE_BYTES = 10 \* 1024 \* 1024/);
+  assert.match(read("src/lib/cbt/batas.ts"), /const MAKS_BYTE_FILE = 10 \* 1024 \* 1024/);
 
   const uploadFn = src.slice(
     src.indexOf("export const uploadStoredFile"),
@@ -16,7 +16,7 @@ test("uploadStoredFile compares decoded buffer size to the documented max", () =
   );
   assert.match(uploadFn, /requireFileManagerAccess/);
   assert.match(uploadFn, /Buffer\.from\(data\.dataBase64,\s*"base64"\)/);
-  assert.match(uploadFn, /buffer\.byteLength\s*>\s*MAX_STORED_FILE_BYTES/);
+  assert.match(uploadFn, /buffer\.byteLength\s*>\s*MAKS_BYTE_FILE/);
   assert.ok(
     uploadFn.indexOf("Buffer.from") < uploadFn.indexOf("buffer.byteLength"),
     "size check must run after base64 decode",

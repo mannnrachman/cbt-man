@@ -16,15 +16,13 @@ import {
 import type { NavKey, Role, Soal } from "@/lib/cbt/types";
 import { isOperatorRole } from "@/lib/cbt/roles";
 import { BackupFormatError, FileBackupSchema, type FileBackup } from "@/lib/cbt/backup-format";
-import { ukuranFile } from "@/lib/cbt/batas";
+import { MAKS_BYTE_FILE, ukuranFile } from "@/lib/cbt/batas";
 import { jenisFile } from "@/lib/cbt/jenis-file";
 import { safeFileExtension } from "@/lib/cbt/file-extension";
 import { parseRoleAccess, type UserRow } from "@/lib/server/repos/mappers";
 import { releasedExamIds } from "@/lib/server/repos/snapshot";
 
 const uploadsDir = ["data", "uploads"] as const;
-/** Decoded payload cap for `uploadStoredFile` only. Restore/import of existing backups is not gated. */
-const MAX_STORED_FILE_BYTES = 10 * 1024 * 1024;
 const MB = 1024 * 1024;
 /** Database berada di disk yang sama, jadi ruang ini tidak pernah diisi unggahan. */
 const CADANGAN_DISK = 1024 * MB;
@@ -40,6 +38,8 @@ type StoredFileRecord = {
   extension: string;
   jurusanId?: string;
   bucketId?: string;
+  /** Kosong pada file lama. */
+  uploadedBy?: string;
 };
 
 const fileSchema = z.object({
@@ -51,6 +51,7 @@ const fileSchema = z.object({
   extension: z.string().default(""),
   jurusanId: z.string().optional(),
   bucketId: z.string().min(1).optional(),
+  uploadedBy: z.string().optional(),
 });
 
 type FileLockWaiter = { exclusive: boolean; resolve: () => void };
@@ -305,6 +306,42 @@ async function pesertaCanAccessFile(
   return allowed.has(fileId);
 }
 
+/** File tanpa jurusan, misalnya dari staf tanpa unit, tetap terlihat oleh pengunggahnya. */
+function milikOperator(caller: UserRow, file: StoredFileRecord): boolean {
+  return file.jurusanId ? file.jurusanId === caller.unitId : file.uploadedBy === caller.id;
+}
+
+function soalPemakai(fileId: string) {
+  const marker = { contains: `file://${fileId}` };
+  return {
+    OR: [
+      { audioFileId: fileId },
+      { detail: marker },
+      { pembahasan: marker },
+      { jawaban: { some: { detail: marker } } },
+    ],
+  };
+}
+
+const salinanPemakai = (fileId: string) => [
+  { contains: `file://${fileId}` },
+  { contains: `"audioFileId":${JSON.stringify(fileId)}` },
+];
+
+async function fileMasihDipakai(fileId: string): Promise<boolean> {
+  const salinan = salinanPemakai(fileId);
+  const cari = [
+    () => prisma.soal.findFirst({ where: soalPemakai(fileId), select: { id: true } }),
+    () => prisma.ujian.findFirst({
+      where: { OR: [{ deskripsi: { contains: `file://${fileId}` } }, ...salinan.map((soalBeku) => ({ soalBeku }))] },
+      select: { id: true },
+    }),
+    () => prisma.sesiUjian.findFirst({ where: { OR: salinan.map((soalSnapshot) => ({ soalSnapshot })) }, select: { id: true } }),
+  ];
+  for (const query of cari) if (await query()) return true;
+  return false;
+}
+
 async function operatorCanAccessFile(
   caller: UserRow,
   fileId: string,
@@ -317,14 +354,7 @@ async function operatorCanAccessFile(
   const marker = `file://${fileId}`;
   const [soals, ujians] = await Promise.all([
     prisma.soal.findMany({
-      where: {
-        OR: [
-          { audioFileId: fileId },
-          { detail: { contains: marker } },
-          { pembahasan: { contains: marker } },
-          { jawaban: { some: { detail: { contains: marker } } } },
-        ],
-      },
+      where: soalPemakai(fileId),
       select: { topikId: true },
     }),
     prisma.ujian.findMany({
@@ -342,7 +372,7 @@ async function operatorCanAccessFile(
 
   // Soal di bank bisa sudah diganti atau dihapus, sedangkan penilai tetap membaca salinan pada sesi.
   const sesi = await prisma.sesiUjian.findMany({
-    where: { OR: [{ soalSnapshot: { contains: marker } }, { soalSnapshot: { contains: `"audioFileId":${JSON.stringify(fileId)}` } }] },
+    where: { OR: salinanPemakai(fileId).map((soalSnapshot) => ({ soalSnapshot })) },
     distinct: ["ujianId"],
     select: { ujianId: true },
   });
@@ -354,7 +384,7 @@ async function operatorCanAccessFile(
   return (
     soals.length === 0 &&
     ujians.length === 0 &&
-    meta.jurusanId === caller.unitId &&
+    milikOperator(caller, meta) &&
     (await operatorHasFilesAccess(caller.role))
   );
 }
@@ -365,7 +395,7 @@ export const listStoredFiles = createServerFn({ method: "GET" }).handler(async (
   const files = await withFileReadLock(() => listMetas());
   return auth.caller.role === "super_admin"
     ? files
-    : files.filter((file) => file.jurusanId === auth.caller.unitId);
+    : files.filter((file) => milikOperator(auth.caller, file));
 });
 
 export const getPenyimpananServer = createServerFn({ method: "GET" }).handler(async () => {
@@ -413,7 +443,7 @@ export const uploadStoredFile = createServerFn({ method: "POST" })
       const extension = extname(data.name);
       if (extension.toLowerCase() === ".json") throw new DataError("Ekstensi .json dicadangkan untuk metadata file");
       const buffer = Buffer.from(data.dataBase64, "base64");
-      if (buffer.byteLength > MAX_STORED_FILE_BYTES) {
+      if (buffer.byteLength > MAKS_BYTE_FILE) {
         throw new DataError("Ukuran file melebihi batas 10 MB");
       }
       const { sisa } = await hitungPenyimpanan();
@@ -429,6 +459,7 @@ export const uploadStoredFile = createServerFn({ method: "POST" })
         extension: safeFileExtension(extension),
         jurusanId,
         bucketId: data.bucketId,
+        uploadedBy: auth.caller.id,
       };
 
       await writeFile(await filePath(id, meta.extension), buffer);
@@ -446,6 +477,9 @@ export const deleteStoredFile = createServerFn({ method: "POST" })
     return withFileOperationLock(async () => {
       const meta = await readMeta(data.id);
       if (!meta) return { ok: true as const };
+      if (await fileMasihDipakai(meta.id)) {
+        return { ok: false as const, error: "File masih dipakai di bank soal, paket ujian, atau lembar jawaban peserta" };
+      }
 
       const { rm } = await fsApi();
       await rm(await filePath(meta.id, meta.extension), { force: true });
@@ -479,8 +513,9 @@ export const getStoredFileUrl = createServerFn({ method: "GET" })
         fsApi(),
         filePath(meta.id, meta.extension),
       ]);
-      const info = await stat(absPath);
-      if (!info.isFile()) return null;
+      // Catatannya bisa tertinggal tanpa isi; satu file hilang tidak boleh menggagalkan gambar lainnya.
+      const info = await stat(absPath).catch(() => null);
+      if (!info?.isFile()) return null;
 
       const body = await readFile(absPath);
       return {

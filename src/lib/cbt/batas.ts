@@ -8,6 +8,9 @@ export const MAKS_KARAKTER_SOAL = 2_000_000;
 export const MAKS_SOAL_IMPOR = 1_000;
 export const MAKS_BYTE_IMPOR = 10 * 1024 * 1024;
 
+/** Satu gambar atau audio di Penyimpanan. Pemulihan backup tidak dibatasi. */
+export const MAKS_BYTE_FILE = 10 * 1024 * 1024;
+
 export const angka = (value: number) => value.toLocaleString("id-ID");
 
 export const ukuranFile = (bytes: number) =>
