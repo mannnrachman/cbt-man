@@ -1,4 +1,4 @@
-import { createServerFn } from "@tanstack/react-start";
+import { createServerFn, createServerOnlyFn } from "@tanstack/react-start";
 import { uid } from "@/lib/server/db/id.server";
 import { z } from "zod";
 
@@ -606,8 +606,9 @@ export async function promoteFileRestore(plan: FileRestorePlan): Promise<{ folde
 /**
  * Membereskan pemulihan yang terputus. Hanya dipanggil saat server dimulai, sebelum ada permintaan.
  * Bila tidak pasti folder mana yang benar, keduanya dibiarkan dan dicatat di log server.
+ * Khusus server: berkas ini juga dimuat browser.
  */
-export async function recoverFileRestore(): Promise<void> {
+export const recoverFileRestore = createServerOnlyFn(async (): Promise<void> => {
   const [{ readdir, rename, rm, stat }, { dirname, join }, baseDir] = await Promise.all([
     fsApi(),
     pathApi(),
@@ -658,7 +659,7 @@ export async function recoverFileRestore(): Promise<void> {
       console.error(`${stageDir} gagal dihapus`, error);
     }
   }
-}
+});
 
 export async function rollbackFileRestore(plan: FileRestorePlan): Promise<void> {
   const { rm, rename } = await fsApi();

@@ -11,7 +11,7 @@ export function adminRuntime(callerId = () => "admin") {
   process.chdir(workdir);
   const { prisma } = db;
   const r = runtime(prisma, callerId);
-  const start = { "@tanstack/react-start": { createServerFn } };
+  const start = { "@tanstack/react-start": { createServerFn, createServerOnlyFn: (fn) => fn } };
   const shared = {
     ...start, "../db/prisma": { prisma }, "../db/auth": r.auth, "../db/audit": r.audit,
     "../db/json": r.json, "../repos/mappers": r.mappers,

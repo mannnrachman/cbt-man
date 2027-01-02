@@ -66,7 +66,7 @@ test("restore and reset roll back when their completion audit fails", async () =
       catch (error) { events.push("rollback-db"); throw error; }
     } };
     const dependencies = {
-      "@tanstack/react-start": { createServerFn: () => ({ validator() { return this; }, handler: (fn) => fn }) },
+      "@tanstack/react-start": { createServerOnlyFn: (fn) => fn, createServerFn: () => ({ validator() { return this; }, handler: (fn) => fn }) },
       zod: { z },
       "../db/prisma": { prisma },
       "../db/auth": { requireAdminResult: async () => ({ ok: true }), requireCaller: async () => ({ id: "admin", role: "super_admin" }) },
@@ -141,7 +141,7 @@ test("deleteSession treats a missing row as success and surfaces other failures"
 
 test("file read locks can overlap while writes stay exclusive", async () => {
   const { withFileReadLock, withFileOperationLock } = load("../../src/lib/server/files/functions.ts", {
-    "@tanstack/react-start": { createServerFn: () => ({ validator() { return this; }, handler: (fn) => fn }) },
+    "@tanstack/react-start": { createServerOnlyFn: (fn) => fn, createServerFn: () => ({ validator() { return this; }, handler: (fn) => fn }) },
     "@/lib/server/db/id.server": { uid: () => "f_test" },
     "@/lib/server/db/audit": {},
     "@/lib/server/db/galat": {},
