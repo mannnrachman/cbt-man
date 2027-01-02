@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { clearBackupsOnLogout, keepBackupsOnlyFor } from "./answer-backup";
 import { hydrateRepos, invalidateReposCache } from "./repos";
 import { loginServer, logoutServer, validateSessionServer } from "@/lib/server/auth/functions";
 import { AUTH_INITIAL_PHASE, authPhaseOfUser, type AuthPhase } from "./state-machines";
@@ -18,17 +19,22 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
   phase: AUTH_INITIAL_PHASE,
   userId: null,
   user: null,
-  setUser: (user) => set({ user, userId: user?.id ?? null, phase: authPhaseOfUser(user) }),
+  setUser: (user) => {
+    if (user) keepBackupsOnlyFor(user.id);
+    set({ user, userId: user?.id ?? null, phase: authPhaseOfUser(user) });
+  },
   login: async (username, password) => {
     const res = await loginServer({ data: { username, password } });
     if (!res.ok) return res;
 
+    keepBackupsOnlyFor(res.user.id);
     invalidateReposCache();
     await hydrateRepos();
     set({ phase: "authenticated", userId: res.user.id, user: res.user });
     return { ok: true, role: res.user.role };
   },
   logout: async () => {
+    clearBackupsOnLogout();
     try {
       await logoutServer();
     } catch (err) {

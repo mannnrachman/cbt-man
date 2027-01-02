@@ -291,7 +291,7 @@ export const SAVE_STATE_LABELS: Record<SaveState, string> = {
 	dirty: "Belum tersimpan",
 	saving: "Menyimpan…",
 	saved: "Tersimpan",
-	failed: "Gagal menyimpan — periksa koneksi lalu jawab ulang",
+	failed: "Gagal menyimpan — mencoba lagi otomatis",
 };
 
 // ---------------- 9. Auth phase ----------------

@@ -149,6 +149,10 @@ export async function operatorCanTouchUjian(
 	});
 }
 
+/**
+ * Keanggotaan kelas/unit menentukan siapa yang boleh memulai. Sesi yang sudah dimulai cukup
+ * dibuktikan dengan kepemilikannya, agar perubahan kelas atau prodi tidak memutus ujian.
+ */
 export async function pesertaCanTouchUjian(
 	caller: Pick<UserRow, "id" | "role" | "unitId">,
 	ujianId: string,
@@ -162,10 +166,10 @@ export async function pesertaCanTouchUjian(
 	if (ujian.status !== "published") return false;
 	const groupIds = parseJson<string[]>(ujian.groupIds, []);
 	const pesertaIds = parseJson<string[]>(ujian.penawaran?.pesertaIds, []);
-	return (
-		(pesertaIds.includes(caller.id) || (groupIds.length > 0 && !!caller.unitId && groupIds.includes(caller.unitId)))
-
-	);
+	if (pesertaIds.includes(caller.id) || (groupIds.length > 0 && !!caller.unitId && groupIds.includes(caller.unitId))) {
+		return true;
+	}
+	return (await prisma.sesiUjian.count({ where: { ujianId, pesertaId: caller.id } })) > 0;
 }
 
 let seedPromise: Promise<void> | null = null;

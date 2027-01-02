@@ -11,7 +11,6 @@ import {
 	TableRow,
 	TableCell,
 } from "@/components/ui/table";
-import { isParticipantAssignedToExam } from "@/lib/cbt/access";
 import { useAuthStore } from "@/lib/cbt/auth-store";
 import { getExamAvailabilityStatus } from "@/lib/cbt/availability";
 import {
@@ -20,6 +19,7 @@ import {
 	participantExamViewTone,
 } from "@/lib/cbt/state-machines";
 import { sesiRepo, ujianRepo } from "@/lib/cbt/repos";
+import { serverNow } from "@/lib/cbt/server-clock";
 import { useMemo, useState } from "react";
 import { RichView } from "@/components/cbt/RichEditor";
 
@@ -33,7 +33,9 @@ function PesertaDashboard() {
 	const [searchQuery, setSearchQuery] = useState("");
 
 	const sortedUjian = useMemo(() => {
-		const raw = ujianRepo.all().filter((u) => isParticipantAssignedToExam(user, u));
+		// Server hanya mengirim ujian yang boleh dibuka peserta ini (pesertaSnapshot).
+		const raw = ujianRepo.all();
+		const now = serverNow();
 		const sesi = sesiRepo.all().filter((s) => s.pesertaId === user.id);
 
 		const filtered = raw.filter((u) => u.nama.toLowerCase().includes(searchQuery.toLowerCase()));
@@ -42,8 +44,8 @@ function PesertaDashboard() {
 			const sA = sesi.find((x) => x.ujianId === a.id)?.status ?? "belum";
 			const sB = sesi.find((x) => x.ujianId === b.id)?.status ?? "belum";
 			
-			const availA = getExamAvailabilityStatus(a);
-			const availB = getExamAvailabilityStatus(b);
+			const availA = getExamAvailabilityStatus(a, now);
+			const availB = getExamAvailabilityStatus(b, now);
 
 			function getScore(u: typeof a, status: string, avail: string) {
 				if (status === "selesai") return 1;
@@ -116,9 +118,9 @@ function PesertaDashboard() {
 								const s = sesi.find((x) => x.ujianId === u.id);
 								const status = s?.status ?? "belum";
 								const selesai = status === "selesai";
-								const availability = getExamAvailabilityStatus(u);
+								const availability = getExamAvailabilityStatus(u, serverNow());
 								const isStartable = availability === "active" || availability === "open";
-								const examView = participantExamView(u, s);
+								const examView = participantExamView(u, s, serverNow());
 								const opensAt = u.beginAt
 									? new Date(Number(u.beginAt)).toLocaleString("id-ID", { dateStyle: "long", timeStyle: "short", timeZone: "Asia/Jakarta" })
 									: null;

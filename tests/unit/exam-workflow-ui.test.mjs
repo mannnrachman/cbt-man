@@ -77,7 +77,7 @@ test("participant UI does not offer resume after the exam window closes", () => 
   assert.match(preExam, /const canOpen = examAllowed/);
   // resume eligibility lives in the explicit session machine (isSessionResumable),
   // whose window semantics are pinned in state-machines.test.mjs
-  assert.match(preExam, /isSessionResumable\(s, ujian\)/);
+  assert.match(preExam, /isSessionResumable\(s, ujian, now\)/);
 });
 
 test("creating an exam opens its setup editor immediately", () => {

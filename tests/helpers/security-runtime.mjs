@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -49,17 +49,26 @@ export function load(relativePath, dependencies = {}) {
   return exports;
 }
 
+let template;
+
+/** The real migrations run once per test file; every test gets its own copy of the result. */
+function migratedDatabase() {
+  if (template) return template;
+  const directory = mkdtempSync(join(tmpdir(), "cbt-security-template-"));
+  process.once("exit", () => rmSync(directory, { recursive: true, force: true }));
+  const file = join(directory, "test.db");
+  execFileSync(process.execPath, ["node_modules/prisma/build/index.js", "migrate", "deploy"], {
+    cwd: root, env: { ...process.env, DATABASE_URL: `file:${file}` }, timeout: 60_000, stdio: "pipe",
+  });
+  template = file;
+  return file;
+}
+
 export function database() {
+  const source = migratedDatabase();
   const directory = mkdtempSync(join(tmpdir(), "cbt-security-test-"));
+  copyFileSync(source, join(directory, "test.db"));
   const url = `file:${join(directory, "test.db")}`;
-  try {
-    execFileSync(process.execPath, ["node_modules/prisma/build/index.js", "migrate", "deploy"], {
-      cwd: root, env: { ...process.env, DATABASE_URL: url }, timeout: 60_000, stdio: "pipe",
-    });
-  } catch (error) {
-    rmSync(directory, { recursive: true, force: true });
-    throw error;
-  }
   const prisma = new PrismaClient({ adapter: createSqliteAdapter(url) });
   return { prisma, async close() {
     await prisma.$disconnect();

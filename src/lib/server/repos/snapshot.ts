@@ -177,10 +177,13 @@ export async function releasedExamIds(
 }
 
 	export function pesertaSnapshot(rows: SnapshotRows, caller: UserRow, releasedIds: ReadonlySet<string>): Snapshot {
+	const ownSesiUjianIds = new Set(
+		rows.sesi.filter((item) => item.pesertaId === caller.id).map((item) => item.ujianId),
+	);
 	const ujian = rows.ujian.filter((item) => {
 		const groupIds = parseJson<string[]>(item.groupIds, []);
 		const offering = item.penawaranId ? rows.penawaran.find((value) => value.id === item.penawaranId) : undefined;
-		return item.status === "published" && (!!offering?.pesertaIds.includes(caller.id) || (!!caller.unitId && groupIds.includes(caller.unitId)));
+		return item.status === "published" && (ownSesiUjianIds.has(item.id) || !!offering?.pesertaIds.includes(caller.id) || (!!caller.unitId && groupIds.includes(caller.unitId)));
 	});
 	const ujianIds = new Set(ujian.map((item) => item.id));
 	const sesi = rows.sesi.filter(
@@ -261,12 +264,13 @@ export async function loadPesertaSnapshotRows(caller: UserRow): Promise<Snapshot
 			: []
 	).map(mapPenawaran);
 
+	const ownSesiUjianIds = new Set(sesiRows.map((item) => item.ujianId));
 	const ujian = publishedUjian.filter((item) => {
 		const groupIds = parseJson<string[]>(item.groupIds, []);
 		const offering = item.penawaranId
 			? penawaran.find((value) => value.id === item.penawaranId)
 			: undefined;
-		return item.status === "published" && (!!offering?.pesertaIds.includes(caller.id) || (!!caller.unitId && groupIds.includes(caller.unitId)));
+		return item.status === "published" && (ownSesiUjianIds.has(item.id) || !!offering?.pesertaIds.includes(caller.id) || (!!caller.unitId && groupIds.includes(caller.unitId)));
 	});
 	const ujianIds = new Set(ujian.map((item) => item.id));
 	const sesi = sesiRows.filter((item) => ujianIds.has(item.ujianId));

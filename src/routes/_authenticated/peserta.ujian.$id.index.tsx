@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useParams, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ujianRepo,
   sesiRepo,
@@ -16,7 +16,7 @@ import {
   getExamAvailabilityStatus,
   isExamAvailable,
 } from "@/lib/cbt/availability";
-import { isParticipantAssignedToExam } from "@/lib/cbt/access";
+import { serverNow } from "@/lib/cbt/server-clock";
 import { isSessionFinished, isSessionResumable } from "@/lib/cbt/state-machines";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -53,17 +53,10 @@ function PreUjian() {
 
   if (!user) return <div>Pengguna tidak ditemukan</div>;
 
-  // Direct-URL guard (Issue #8). The dashboard already filters exams by
-  // group, but a participant who knows/guesses an id can otherwise open
-  // this route, redeem a token, and start a session. Block before any
-  // side-effects so the assignment policy is enforced at the route layer.
-  //
-  // The peserta-side snapshot strips ujian the participant's group is
-  // not allowed to see, so `ujianRepo.byId(id)` returns `undefined` for
-  // a blocked (or non-existent) ujian. In both cases the participant
-  // must not see the exam content; render the blocked card.
-  if (!ujian || !isParticipantAssignedToExam(user, ujian)) {
-    return <PreUjianBlocked user={user} ujian={ujian} />;
+  // Penjaga URL langsung. Server hanya mengirim ujian yang boleh dibuka peserta ini
+  // (pesertaSnapshot) dan memeriksanya lagi saat token diklaim dan sesi dibuat.
+  if (!ujian) {
+    return <PreUjianBlocked user={user} />;
   }
 
   return <PreUjianContent user={user} ujian={ujian} />;
@@ -71,10 +64,8 @@ function PreUjian() {
 
 function PreUjianBlocked({
   user,
-  ujian,
 }: {
   user: NonNullable<ReturnType<typeof useAuthStore.getState>["user"]>;
-  ujian: NonNullable<ReturnType<typeof ujianRepo.byId>> | undefined;
 }) {
   return (
     <div className="mx-auto max-w-2xl space-y-4 px-4 py-8 sm:px-6">
@@ -82,7 +73,7 @@ function PreUjianBlocked({
         ← Daftar ujian
       </Link>
       <h1 className="text-2xl font-semibold tracking-tight">
-        {ujian ? ujian.nama : "Ujian tidak tersedia"}
+        Ujian tidak tersedia
       </h1>
       <Card>
         <CardContent className="p-4 space-y-3">
@@ -123,17 +114,33 @@ function PreUjianContent({
   const [token, setToken] = useState("");
   const [agree, setAgree] = useState(false);
   const tokenInputId = `token-ujian-${ujian.id}`;
-  const availability = getExamAvailabilityStatus(ujian);
-  const examAllowed = isExamAvailable(ujian);
+  const [now, setNow] = useState(serverNow);
+  useEffect(() => {
+    const interval = setInterval(() => setNow(serverNow()), 5_000);
+    return () => clearInterval(interval);
+  }, []);
+  const availability = getExamAvailabilityStatus(ujian, now);
+  const examAllowed = isExamAvailable(ujian, now);
   const sesiBerlangsung = sesiRepo
     .all()
-    .find((s) => s.ujianId === ujian.id && s.pesertaId === user.id && isSessionResumable(s, ujian));
+    .find((s) => s.ujianId === ujian.id && s.pesertaId === user.id && isSessionResumable(s, ujian, now));
   const canOpen = examAllowed;
   const blockedMessage = getExamAvailabilityMessage(availability, ujian);
 
   const sesiSelesai = sesiRepo
     .all()
     .find((s) => s.ujianId === ujian.id && s.pesertaId === user.id && isSessionFinished(s.status));
+
+  // Ujian tetap berhenti di jadwal selesai, jadi peserta yang terlambat harus tahu sisa waktunya.
+  const sisaMenit = Math.floor(
+    ((sesiBerlangsung?.endsAt ?? Math.min(now + ujian.durasiMenit * 60_000, ujian.endAt ?? Infinity)) - now) / 60_000,
+  );
+  const sisaLabel = sisaMenit < 1 ? "kurang dari 1 menit" : `${sisaMenit} menit`;
+  const sisaWaktu = sesiBerlangsung
+    ? `Sisa waktu Anda ${sisaLabel}.`
+    : sisaMenit < ujian.durasiMenit
+      ? `Waktu Anda ${sisaLabel}, bukan ${ujian.durasiMenit} menit, karena ujian berakhir sesuai jadwal.`
+      : null;
 
   async function mulai() {
     if (!canOpen) {
@@ -267,6 +274,11 @@ function PreUjianContent({
 
             {canOpen && !sesiSelesai && (
               <div className="space-y-6">
+                {sisaWaktu && (
+                  <p role="status" className="rounded-lg border border-warn bg-warn/10 p-4 text-ui font-medium text-warn">
+                    {sisaWaktu}
+                  </p>
+                )}
                 {ujian.tokenAktif && !sesiBerlangsung && (
                   <div className="space-y-2">
                     <Label htmlFor={tokenInputId}>Token ujian</Label>

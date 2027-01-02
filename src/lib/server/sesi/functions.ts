@@ -58,28 +58,71 @@ async function gradeSesiServerSide(item: SesiUjian): Promise<SesiUjian> {
 	};
 }
 
-async function closeSedangSesiWithServerGrade(sesiId: string): Promise<boolean> {
-	const row = await prisma.sesiUjian.findUnique({ where: { id: sesiId } });
-	if (!row) return false;
-	if (row.status === "selesai") return true;
-	const scored = await gradeSesiServerSide(mapSesi(row));
-	const updated = await prisma.sesiUjian.updateMany({
-		where: { id: sesiId, status: "sedang" },
-		data: {
-			status: "selesai",
-			selesaiAt: BigInt(Date.now()),
-			jawaban: stringifyJson(scored.jawaban),
-			skorTotal: scored.skorTotal ?? null,
-			maxSkor: scored.maxSkor ?? null,
-		},
-	});
-	if (updated.count === 1) return true;
-	const current = await prisma.sesiUjian.findUnique({
-		where: { id: sesiId },
-		select: { status: true },
-	});
-	return current?.status === "selesai";
+function sesiDeadline(row: { endsAt: bigint | null; ujian: { endAt: bigint | null } }): number {
+	return Math.min(toNumber(row.endsAt) ?? Infinity, toNumber(row.ujian.endAt) ?? Infinity);
 }
+
+/** With `expiredBefore`, only a session whose deadline is still before that time is closed. */
+async function closeSedangSesiWithServerGrade(sesiId: string, expiredBefore?: number): Promise<boolean> {
+	for (let attempt = 0; attempt < 5; attempt++) {
+		const row = await prisma.sesiUjian.findUnique({ where: { id: sesiId }, include: { ujian: true } });
+		if (!row) return false;
+		if (row.status === "selesai") return true;
+		const deadline = sesiDeadline(row);
+		if (expiredBefore !== undefined && deadline >= expiredBefore) return false;
+		const scored = await gradeSesiServerSide(mapSesi(row));
+		const updated = await prisma.sesiUjian.updateMany({
+			// An autosave or a schedule extension may land while grading; then read and grade again.
+			where: { id: sesiId, status: "sedang", jawaban: row.jawaban, endsAt: row.endsAt },
+			data: {
+				status: "selesai",
+				selesaiAt: BigInt(expiredBefore === undefined ? Date.now() : deadline),
+				jawaban: stringifyJson(scored.jawaban),
+				skorTotal: scored.skorTotal ?? null,
+				maxSkor: scored.maxSkor ?? null,
+			},
+		});
+		if (updated.count === 1) return true;
+	}
+	return false;
+}
+
+const SWEEP_INTERVAL_MS = 15_000;
+// A submit that arrives at the very end of the grace period may still be running.
+const SWEEP_MARGIN_MS = 5_000;
+let sweepRunning: Promise<void> | null = null;
+let lastSweepAt = 0;
+
+/** Close and grade sessions whose participant never submitted, e.g. because the PC was off. */
+function sweepExpiredSesi(): Promise<void> {
+	if (sweepRunning) return sweepRunning;
+	if (Date.now() - lastSweepAt < SWEEP_INTERVAL_MS) return Promise.resolve();
+	lastSweepAt = Date.now();
+	sweepRunning = (async () => {
+		const expiredBefore = Date.now() - SUBMIT_GRACE_MS - SWEEP_MARGIN_MS;
+		const expired = { lt: BigInt(expiredBefore) };
+		const rows = await prisma.sesiUjian.findMany({
+			where: { status: "sedang", OR: [{ endsAt: expired }, { ujian: { endAt: expired } }] },
+			select: { id: true },
+		});
+		for (const { id } of rows) {
+			await closeSedangSesiWithServerGrade(id, expiredBefore).catch((err) =>
+				console.error("[sweepExpiredSesi]", id, err),
+			);
+		}
+	})()
+		.catch((err) => console.error("[sweepExpiredSesi]", err))
+		.finally(() => {
+			sweepRunning = null;
+		});
+	return sweepRunning;
+}
+
+// Called by /api/health, so it has no caller to check: it takes no input, returns no data, and only
+// does what the schedule already demands. A plain export would pull Prisma into the browser bundle.
+export const sweepExpiredSesiServer = createServerFn({ method: "POST" }).handler(async () => {
+	await sweepExpiredSesi();
+});
 
 const participantAnswerSchema = z
 	.object({
@@ -111,9 +154,18 @@ export const getParticipantSesiStateServer = createServerFn({ method: "GET" })
 			return { ok: false as const, error: "Forbidden" };
 		}
 
+		const now = Date.now();
+		const endsAt = toNumber(sesi.endsAt);
+		const closed =
+			sesi.status === "sedang" &&
+			endsAt !== undefined &&
+			now > endsAt + SUBMIT_GRACE_MS &&
+			(await closeSedangSesiWithServerGrade(sesi.id, now - SUBMIT_GRACE_MS));
+		void sweepExpiredSesi();
 		return {
 			ok: true as const,
-			sesi: { id: sesi.id, status: sesi.status, endsAt: toNumber(sesi.endsAt) },
+			serverNow: Date.now(),
+			sesi: { id: sesi.id, status: closed ? ("selesai" as const) : sesi.status, endsAt },
 		};
 	});
 
@@ -122,6 +174,8 @@ export const saveParticipantSesiServer = createServerFn({ method: "POST" })
 		z.object({
 			sesiId: z.string().min(1),
 			action: z.enum(["save", "submit"]),
+			// The browser submits because its countdown ended, not because the participant asked.
+			timeUp: z.boolean().optional(),
 			jawaban: z.array(participantAnswerSchema),
 		}),
 	)
@@ -144,7 +198,7 @@ export const saveParticipantSesiServer = createServerFn({ method: "POST" })
 				return { ok: false as const, error: "Forbidden" };
 			}
 			if (sesiRow.status !== "sedang") {
-				return { ok: false as const, error: "Ujian sudah disubmit oleh pengawas" };
+				return { ok: false as const, closed: true, error: "Ujian sudah disubmit oleh pengawas" };
 			}
 			const now = Date.now();
 			const endsAt = toNumber(sesiRow.endsAt);
@@ -154,12 +208,21 @@ export const saveParticipantSesiServer = createServerFn({ method: "POST" })
 				(examEndAt !== undefined && now > examEndAt);
 			// Allow the client's final submit to arrive after the deadline; a plain
 			// autosave after the deadline must still be rejected.
-			const deadline = Math.min(
-				endsAt ?? Number.POSITIVE_INFINITY,
-				examEndAt ?? Number.POSITIVE_INFINITY,
-			);
+			const deadline = sesiDeadline(sesiRow);
 			if (timedOut && (data.action !== "submit" || now > deadline + SUBMIT_GRACE_MS)) {
-				return { ok: false as const, error: "Ujian sudah berakhir" };
+				const closed =
+					now > deadline + SUBMIT_GRACE_MS &&
+					(await closeSedangSesiWithServerGrade(data.sesiId, now - SUBMIT_GRACE_MS));
+				return { ok: false as const, closed, error: "Ujian sudah berakhir" };
+			}
+			const timeUp = data.action === "submit" && data.timeUp === true;
+			if (timeUp && now < deadline) {
+				return {
+					ok: false as const,
+					error: "Waktu ujian belum habis",
+					serverNow: now,
+					endsAt: Number.isFinite(deadline) ? deadline : undefined,
+				};
 			}
 
 			if (sesiRow.ujian.ipRange) {
@@ -204,11 +267,17 @@ export const saveParticipantSesiServer = createServerFn({ method: "POST" })
 					: { jawaban: stringifyJson(jawaban) };
 
 			const updated = await prisma.sesiUjian.updateMany({
-				where: { id: data.sesiId, pesertaId: caller.id, status: "sedang" },
+				where: { id: data.sesiId, pesertaId: caller.id, status: "sedang", ...(timeUp && { endsAt: sesiRow.endsAt }) },
 				data: updateData,
 			});
 			if (updated.count !== 1) {
-				return { ok: false as const, error: "Ujian sudah disubmit oleh pengawas" };
+				const current = await prisma.sesiUjian.findUnique({
+					where: { id: data.sesiId },
+					select: { status: true },
+				});
+				return current?.status === "sedang"
+					? { ok: false as const, error: "Waktu ujian baru saja diperpanjang" }
+					: { ok: false as const, closed: true, error: "Ujian sudah disubmit oleh pengawas" };
 			}
 
 			return { ok: true as const };
