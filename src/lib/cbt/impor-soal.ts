@@ -1,7 +1,7 @@
 // Pemeriksaan bersama semua impor soal (Excel, Word, bank JSON), di browser dan di server.
 import { z } from "zod";
 import { angka, MAKS_KARAKTER_SOAL, MAKS_SOAL_IMPOR, panjangSoal, SOAL_TERLALU_PANJANG } from "./batas.ts";
-import { sanitizeSoal } from "./sanitize.ts";
+import { adaIsi, sanitizeSoal } from "./sanitize.ts";
 import { getKeyError } from "./scoring.ts";
 import { uid } from "./storage.ts";
 import { ModulSchema, SoalSchema, TopikSchema, type Soal } from "./types.ts";
@@ -16,8 +16,8 @@ export interface BarisImpor {
 
 /** Mengapa soal ini belum boleh disimpan, atau null. */
 export function masalahSoal(soal: Pick<Soal, "detail" | "pembahasan" | "tipe" | "jawaban">): string | null {
-  if (!soal.detail.trim()) return "Pertanyaan kosong";
-  if (soal.jawaban.some((item) => !item.detail.trim())) return "Ada pilihan jawaban yang kosong";
+  if (!adaIsi(soal.detail)) return "Pertanyaan kosong";
+  if (soal.jawaban.some((item) => !adaIsi(item.detail))) return "Ada pilihan jawaban yang kosong";
   if (panjangSoal(soal) > MAKS_KARAKTER_SOAL) return SOAL_TERLALU_PANJANG;
   const kunci = getKeyError(soal);
   return kunci && `Soal ${kunci}`;

@@ -56,6 +56,29 @@ test("the question editor cleans stored content and keeps formulas and files", a
   expect((await prisma.soal.findUniqueOrThrow({ where: { id } })).detail).toBe(clean);
 });
 
+test("choices left empty in the question form are not stored", async ({ page }) => {
+  await page.goto(`/admin/topik/${id}/soal`);
+  await page.getByRole("button", { name: "Soal Baru" }).click();
+  const form = page.getByRole("dialog");
+  const isian = form.locator('[contenteditable="true"]');
+  await isian.nth(0).fill("Pertanyaan baru");
+  await isian.nth(1).fill("Opsi benar");
+  // Checkbox pertama milik audio; yang keempat menandai opsi C yang masih kosong.
+  await form.getByRole("checkbox").nth(3).click();
+  await form.getByRole("button", { name: "Simpan", exact: true }).click();
+  await expect(page.getByText("Opsi yang ditandai benar masih kosong")).toBeVisible();
+
+  await form.getByRole("checkbox").nth(1).click();
+  await form.getByRole("button", { name: "Simpan", exact: true }).click();
+  await expect(page.getByText("Isi minimal 2 opsi jawaban")).toBeVisible();
+
+  await isian.nth(3).fill("Opsi lain");
+  await form.getByRole("button", { name: "Simpan", exact: true }).click();
+  await expect(page.getByText("Soal disimpan", { exact: true })).toBeVisible();
+  const baru = await prisma.soal.findFirstOrThrow({ where: { topikId: id, id: { not: id } }, include: { jawaban: true } });
+  expect(baru.jawaban.map((j) => [j.detail, j.benar]).sort()).toEqual([["Opsi benar", true], ["Opsi lain", false]]);
+});
+
 test("a published exam locks its question, and keeps its results", async ({ page }) => {
   const admin = await prisma.user.findFirstOrThrow({ where: { role: "super_admin" } });
   const peserta = await prisma.user.create({

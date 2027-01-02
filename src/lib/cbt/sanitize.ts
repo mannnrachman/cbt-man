@@ -119,6 +119,9 @@ export function sanitizeSoal<T extends Pick<Soal, "detail" | "pembahasan" | "jaw
   };
 }
 
+/** Ada yang terlihat: editor meninggalkan `<br>` atau `&nbsp;` setelah isinya dihapus. */
+export const adaIsi = (html: string) => /<img\b/i.test(html) || plainText(html) !== "";
+
 /** Readable text of rich content, for messages that must name a question. */
 export function plainText(html: string): string {
   return html

@@ -20,7 +20,7 @@ import { Sun, Moon, Search } from "lucide-react";
 import { useEffect, useState } from "react";
 import { LoginModal } from "@/components/LoginModal";
 import type { Ujian } from "@/lib/cbt/types";
-import { formatJam, ZONA } from "@/lib/cbt/time";
+import { formatJam, formatRentang, ZONA } from "@/lib/cbt/time";
 
 type SearchParams = {
 	login?: boolean;
@@ -55,10 +55,6 @@ function getExamCountdown(beginAt: number | undefined, endAt: number | undefined
 	if (!beginAt || !endAt || now > endAt) return "—";
 	if (now >= beginAt) return `Sisa ${formatClock(Math.floor((endAt - now) / 1000))}`;
 	return `Mulai dalam ${formatClock(Math.floor((beginAt - now) / 1000))}`;
-}
-
-function formatTime(value: number | undefined) {
-	return value ? formatJam(value) : "—";
 }
 
 // Server function to get today's exams
@@ -330,7 +326,7 @@ function Landing() {
 												{exam.groupIds[0] && groupsMap[exam.groupIds[0]] ? groupsMap[exam.groupIds[0]] : "—"}
 											</TableCell>
 											<TableCell className="whitespace-nowrap tabular-nums">
-												{formatTime(exam.beginAt)} – {formatTime(exam.endAt)} {ZONA}
+												{exam.beginAt && exam.endAt ? formatRentang(exam.beginAt, exam.endAt) : "—"}
 											</TableCell>
 											<TableCell className="whitespace-nowrap tabular-nums">{exam.durasiMenit} menit</TableCell>
 											<TableCell className="whitespace-nowrap font-mono tabular-nums">

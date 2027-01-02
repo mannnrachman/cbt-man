@@ -45,6 +45,9 @@ Format ini mengikuti prinsip [Keep a Changelog](https://keepachangelog.com/id/1.
 
 ### Fixed
 
+- Kotak opsi yang tidak diisi di form soal tidak lagi ikut tersimpan sebagai pilihan kosong di layar peserta. Soal lama yang masih memilikinya ditolak saat ujian diterbitkan, dengan nomor soalnya; buka lalu simpan soal itu untuk membersihkannya.
+- Halaman hasil peserta tidak lagi menulis "Esai" pada soal multi jawaban.
+- Ujian yang selesai di hari lain kini ditampilkan dengan tanggalnya di jadwal halaman depan dan dashboard.
 - Login serentak dari satu ruangan tidak pernah ditolak selama passwordnya benar, dan batas percobaan salah kini berlaku tepat juga untuk percobaan yang datang bersamaan.
 - Bila server mati di tengah pemulihan backup atau reset, file unggahan disesuaikan kembali dengan databasenya saat server dimulai. File yang asalnya tidak pasti tidak pernah dihapus.
 - Jam tidak lagi berpindah ke zona bawaan saat satu permintaan gagal, misalnya di layar pantau ujian.

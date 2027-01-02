@@ -88,6 +88,12 @@ export const formatTanggal = (value: number, options: Intl.DateTimeFormatOptions
 export const formatJam = (value: number, detik = false) =>
   new Date(value).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", ...(detik && { second: "2-digit" }), timeZone: TIME_ZONE });
 
+/** `09.00 – 10.30 WITA`, atau dengan tanggalnya bila mulai dan selesai di hari yang berbeda. */
+export const formatRentang = (mulai: number, selesai: number) =>
+  tanggalDari(mulai) === tanggalDari(selesai)
+    ? `${formatJam(mulai)} – ${formatJam(selesai)} ${ZONA}`
+    : `${formatTanggal(mulai)}, ${formatJam(mulai)} – ${formatWaktu(selesai)}`;
+
 /** `2027-01-01 09:00:00` untuk kolom ekspor yang judulnya menyebut zonanya. */
 export const formatWaktuEkspor = (value: number | undefined | null) =>
   value ? jamDinding(value).slice(0, 19).replace("T", " ") : "-";

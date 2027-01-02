@@ -3,6 +3,7 @@ import { useState } from "react";
 import { topikRepo, modulRepo, soalRepo } from "@/lib/cbt/repos";
 import { muatSoalTopik, useDetail } from "@/lib/cbt/detail";
 import { MuatData } from "@/components/cbt/MuatData";
+import { adaIsi } from "@/lib/cbt/sanitize";
 import { uid } from "@/lib/cbt/storage";
 import type { Soal, TipeSoal, Kesulitan, Jawaban, Modul, Topik } from "@/lib/cbt/types";
 import { Button } from "@/components/ui/button";
@@ -409,9 +410,12 @@ function SoalDialog({
   }
 
   async function save() {
-    if (!detail.trim()) { toast.error("Pertanyaan kosong"); return; }
+    if (!adaIsi(detail)) { toast.error("Pertanyaan kosong"); return; }
+    // Kotak opsi yang tidak diisi tidak ikut disimpan, supaya peserta tidak melihat pilihan kosong.
+    const terisi = jawaban.filter((j) => adaIsi(j.detail));
     if (tipe !== "essay") {
-      if (jawaban.length < 2) { toast.error("Minimal 2 opsi jawaban"); return; }
+      if (jawaban.some((j) => j.benar && !adaIsi(j.detail))) { toast.error("Opsi yang ditandai benar masih kosong"); return; }
+      if (terisi.length < 2) { toast.error("Isi minimal 2 opsi jawaban"); return; }
       if (!jawaban.some((j) => j.benar)) { toast.error("Tandai minimal 1 jawaban benar"); return; }
       if (tipe === "pg" && jawaban.filter((j) => j.benar).length !== 1) {
         toast.error("Pilihan ganda hanya boleh 1 jawaban benar"); return;
@@ -421,7 +425,7 @@ function SoalDialog({
       id: editing?.id ?? uid("s_"),
       topikId, detail, tipe, kesulitan, pembahasan,
       audioFileId, audioPlayOnce,
-      jawaban,
+      jawaban: terisi,
       createdAt: editing?.createdAt ?? Date.now(),
     };
     setSaving(true);
