@@ -1,4 +1,4 @@
-import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
+import { createFileRoute, Link, useRouter, Outlet, useRouterState } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { revokeUserSessionsServer, upsertUserServer, getUsersList, mutateUserServer } from "@/lib/server/users/functions";
 import { getUnitAkademikList } from "@/lib/server/akademik/functions";
@@ -18,7 +18,7 @@ import { Pencil, Trash2, Plus, LogOut, Search, FileX, Loader2, ChevronLeft, Chev
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/_authenticated/admin/users")({
-  component: UsersPage,
+  component: UsersRoute,
   loader: async () => {
     const [allUsers, units] = await Promise.all([
       getUsersList(),
@@ -27,6 +27,12 @@ export const Route = createFileRoute("/_authenticated/admin/users")({
     return { allUsers, units };
   }
 });
+
+function UsersRoute() {
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  // Tanpa Outlet, /admin/users/roles hanya menampilkan ulang daftar pengguna.
+  return pathname.replace(/\/$/, "") === "/admin/users" ? <UsersPage /> : <Outlet />;
+}
 
 function UsersPage() {
   const { allUsers, units } = Route.useLoaderData();

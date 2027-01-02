@@ -14,10 +14,10 @@ test("direct file reads reuse operator topic and jurusan scope", () => {
   assert.match(src, /meta\.jurusanId && meta\.jurusanId !== caller\.unitId/);
   assert.match(
     src,
-    /if \(caller\.role === "admin_prodi" \|\| caller\.role === "evaluator"\) \{\s*if \(!\(await operatorCanAccessFile/,
+    /if \(isOperatorRole\(caller\.role\)\) \{\s*if \(!\(await operatorCanAccessFile/,
   );
   assert.doesNotMatch(
     src,
-    /if \(caller\.role === "super_admin" \|\| caller\.role === "admin_prodi" \|\| caller\.role === "evaluator"\) \{\s*\/\/ allowed/,
+    /if \(caller\.role === "super_admin" \|\| isOperatorRole\(caller\.role\)\) \{\s*\/\/ allowed/,
   );
 });

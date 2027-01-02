@@ -13,7 +13,7 @@ import { toast } from "sonner";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useAuthStore } from "@/lib/cbt/auth-store";
-import { visibleModuls, allowedTopikIdSet, isUnrestricted } from "@/lib/cbt/access";
+import { canManageCourse, visibleModuls, allowedTopikIdSet } from "@/lib/cbt/access";
 import { filterModuls } from "@/lib/cbt/modul-filter.mjs";
 import { AdminPage, AdminPageHeader, AdminPageContent } from "@/components/cbt/AdminPage";
 import { useConfirmDialog } from "@/components/cbt/ConfirmDialog";
@@ -45,10 +45,11 @@ function ModulRoute() {
 function ModulPage() {
   const { confirm, dialog } = useConfirmDialog();
   const user = useAuthStore((s) => s.user);
-  const canEdit = isUnrestricted(user);
   const [moduls, setModuls] = useState<Modul[]>(visibleModuls(user));
   const allowedSet = allowedTopikIdSet(user);
   const mkList = mataKuliahRepo.all();
+  const canEdit = canManageCourse(user, undefined) || mkList.some((mk) => canManageCourse(user, mk.id));
+  const canImportBank = canManageCourse(user, undefined);
   const [nama, setNama] = useState("");
   const [mkId, setMkId] = useState<string>("none");
   const [query, setQuery] = useState("");
@@ -90,7 +91,7 @@ function ModulPage() {
 
   function exportBank(modul: Modul) {
     let topik = topikRepo.all().filter((t) => t.modulId === modul.id);
-    if (!canEdit && allowedSet) {
+    if (allowedSet) {
       topik = topik.filter((t) => allowedSet.has(t.id));
     }
     const tIds = new Set(topik.map((t) => t.id));
@@ -106,7 +107,7 @@ function ModulPage() {
   }
 
   async function importBank(file: File) {
-    if (!canEdit) {
+    if (!canImportBank) {
       toast.error("Import bank JSON hanya untuk admin / operator tanpa batasan topik");
       return;
     }
@@ -165,9 +166,11 @@ function ModulPage() {
                   e.target.value = "";
                 }}
               />
-              <Button size="sm" variant="outline" onClick={() => importRef.current?.click()} className="h-9">
-                <FileUp className="mr-2 h-4 w-4" /> Import JSON
-              </Button>
+              {canImportBank && (
+                <Button size="sm" variant="outline" onClick={() => importRef.current?.click()} className="h-9">
+                  <FileUp className="mr-2 h-4 w-4" /> Import JSON
+                </Button>
+              )}
               <Button size="sm" variant="outline" className="h-9" asChild>
                 <Link to="/admin/modul/import"><Upload className="mr-2 h-4 w-4" /> Import Excel</Link>
               </Button>
@@ -270,7 +273,7 @@ function ModulPage() {
                   </div>
 
                   <div className="flex items-center gap-1 relative z-10">
-                    {canEdit && (
+                    {canManageCourse(user, m.mataKuliahId) && (
                       <Button size="icon" variant="ghost" className="h-8 w-8 text-muted-foreground hover:text-foreground hover:bg-primary/10 dark:hover:bg-primary/20 transition-colors duration-300" onClick={() => { setEditingModul(m); setEditDialogOpen(true); }} title="Edit Modul">
                         <Pencil className="h-4 w-4" />
                       </Button>
@@ -278,7 +281,7 @@ function ModulPage() {
                     <Button size="icon" variant="ghost" className="h-8 w-8 text-muted-foreground hover:text-foreground hover:bg-primary/10 dark:hover:bg-primary/20 transition-colors duration-300" onClick={() => exportBank(m)} title="Export JSON">
                       <Download className="h-4 w-4" />
                     </Button>
-                    {canEdit && (
+                    {canManageCourse(user, m.mataKuliahId) && (
                       <Button size="icon" variant="ghost" className="h-8 w-8 text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors duration-300" onClick={() => remove(m.id)} title="Hapus">
                         <Trash2 className="h-4 w-4" />
                       </Button>

@@ -157,7 +157,7 @@ test("exam sessions can be reset individually or in bulk with themed confirmatio
   assert.match(server, /export const deleteAllExamSessionsServer = createServerFn/);
   assert.match(server, /tx\.sesiUjian\.deleteMany\(\{ where: \{ ujianId: data\.ujianId \} \}\)/);
   assert.match(server, /tx\.tokenClaim\.deleteMany\(\{ where: \{ ujianId: data\.ujianId \} \}\)/);
-  assert.match(server, /caller\.role !== "admin_prodi"/);
+  assert.match(server, /!isExamManagerRole\(caller\.role\)/);
   assert.match(server, /operatorHasAnyNav\(caller, OPERATOR_SESSION_KEYS\)/);
   assert.match(server, /tx\.tokenUjian\.updateMany\(/);
   assert.match(participants, /Hapus Semua Sesi/);

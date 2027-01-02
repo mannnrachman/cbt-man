@@ -45,6 +45,8 @@ Format ini mengikuti prinsip [Keep a Changelog](https://keepachangelog.com/id/1.
 
 ### Fixed
 
+- Halaman Hak Akses Role kini dapat dibuka; sebelumnya selalu menampilkan daftar pengguna.
+- Admin Jurusan dapat menambah dan mengubah modul serta topik pada mata kuliahnya sendiri, dan modul baru tanpa topik tetap terlihat.
 - Backup yang memuat pengguna tanpa unit (termasuk admin awal) kini dapat dipulihkan, dan restore atau reset yang berhasil tidak lagi dilaporkan gagal karena sesi ikut terhapus.
 - Layar "Sesi ujian dikunci" kembali tampil setelah peserta melewati batas meninggalkan halaman; sebelumnya muncul halaman galat karena data pengguna sudah dikosongkan.
 - Preferensi tampilan (jenis font, ukuran font, warna tema) tetap berlaku di sesi browser saat `localStorage` menolak penulisan (kuota penuh atau mode privat): penyimpanan gagal tidak lagi menghentikan pembaruan tampilan; pilihan hanya tidak bertahan setelah halaman dimuat ulang.
@@ -57,6 +59,7 @@ Format ini mengikuti prinsip [Keep a Changelog](https://keepachangelog.com/id/1.
 
 ### Security
 
+- Staf hanya menerima token, sesi, dan peserta dari ujian yang seluruhnya dalam cakupannya, dan satu topik tambahan tidak lagi cukup untuk menghapus modulnya. Evaluator tidak dapat menghentikan ujian yang sedang berjalan.
 - Gunakan override `effect@3.22.1` untuk `@prisma/config@7.10.1` (celah ReDoS) dan `mysql2@3.27.0` (celah SQL injection). Keduanya paket bawaan CLI Prisma; aplikasi ini tidak memakai MySQL.
 - Penyiapan demo wajib memakai `NODE_ENV=development`, URL SQLite lokal absolut, dan konfirmasi path database sebenarnya sebelum Prisma diinisialisasi.
 

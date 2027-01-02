@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import ts from "typescript";
 import { getExamAudienceMode } from "../../src/lib/cbt/exam-audience.ts";
+import { isExamManagerRole } from "../../src/lib/cbt/roles.ts";
 
 const source = readFileSync(new URL("../../src/lib/server/ujian/functions.ts", import.meta.url), "utf8");
 const body = source.slice(source.indexOf("async function validateExamAudience("), source.indexOf("async function getPublishError("));
@@ -59,13 +60,13 @@ test("save and publish both validate audience on the server", () => {
 const mutationSource = source.slice(source.indexOf("export const mutateUjianServer"), source.indexOf("class ExamScheduleValidationError"));
 const mutationCompiled = ts.transpile(mutationSource.replace("export const", "const"), { target: ts.ScriptTarget.ES2022 });
 const createMutation = (prisma, role = "super_admin") => new Function(
-  "createServerFn", "z", "prisma", "seedIfNeeded", "requireCaller", "audit", "validateExamAudience", "toBigInt", "stringifyJson", "operatorHasNav",
+  "createServerFn", "z", "prisma", "seedIfNeeded", "requireCaller", "audit", "validateExamAudience", "toBigInt", "stringifyJson", "operatorHasNav", "isExamManagerRole",
   `${mutationCompiled}; return mutateUjianServer;`,
 )(
   () => ({ validator() { return this; }, handler(fn) { return fn; } }),
   { object: () => ({}), enum: () => ({}), any: () => ({}) },
   prisma, async () => {}, async () => ({ id: "admin", role }), async () => {}, validate,
-  (value) => value === undefined ? null : BigInt(value), JSON.stringify, async () => true,
+  (value) => value === undefined ? null : BigInt(value), JSON.stringify, async () => true, isExamManagerRole,
 );
 
 function bulkDatabase(units, failCreate = false) {

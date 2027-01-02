@@ -2,7 +2,8 @@
 import { prisma } from "@/lib/server/db/prisma";
 import { parseJson } from "@/lib/server/db/json";
 import { participantSessionQuestions } from "@/lib/cbt/session-answers";
-import { resolveOperatorScopes } from "@/lib/cbt/ujian-scope";
+import { requestedUjianScopeAllowed, resolveOperatorScopes } from "@/lib/cbt/ujian-scope";
+import { isOperatorRole } from "@/lib/cbt/roles";
 import { 
 	Snapshot, 
 	SnapshotRows, 
@@ -89,7 +90,9 @@ export function operatorSnapshot(rows: SnapshotRows, caller: UserRow): Snapshot 
 	const modulIds = new Set(topik.map((item) => item.modulId));
 	const modul = unrestricted
 		? rows.modul
-		: rows.modul.filter((item) => modulIds.has(item.id));
+		: rows.modul.filter((item) => modulIds.has(item.id)
+			// Modul baru belum punya topik, tetapi pengelola mata kuliahnya harus tetap melihatnya.
+			|| (!!item.mataKuliahId && allowedMataKuliahIds.has(item.mataKuliahId)));
 	const soal = unrestricted
 		? rows.soal
 		: rows.soal.filter((item) => topikIds.has(item.topikId));
@@ -103,21 +106,35 @@ export function operatorSnapshot(rows: SnapshotRows, caller: UserRow): Snapshot 
 				|| (!!item.mataKuliahId && allowedMataKuliahIds.has(item.mataKuliahId))
 				|| (!!penawaran && allowedMataKuliahIds.has(penawaran.mataKuliahId));
 		});
-	const ujianIds = new Set(ujian.map((item) => item.id));
+	// Token, sesi (yang memuat kunci jawaban), dan peserta memakai aturan yang sama dengan operatorCanTouchUjian:
+	// satu topik yang cocok cukup untuk melihat ujiannya, tidak cukup untuk isinya.
+	const ujianPenuh = ujian.filter((item) => {
+		const topicSets = parseJson<{ topikId: string }[]>(item.topicSets, []);
+		return requestedUjianScopeAllowed({
+			unrestricted,
+			topicsPresent: topicSets.length > 0,
+			topicsAllowed: topicSets.every((set) => topikIds.has(set.topikId)),
+			allowedMataKuliahIds,
+			mataKuliahId: item.mataKuliahId ?? undefined,
+			penawaranRequested: !!item.penawaranId,
+			penawaranMataKuliahId: item.penawaranId ? penawaranById.get(item.penawaranId)?.mataKuliahId : undefined,
+		});
+	});
+	const ujianIds = new Set(ujianPenuh.map((item) => item.id));
 	const sesi = rows.sesi.filter((item) => ujianIds.has(item.ujianId));
 	const token = rows.token.filter((item) => ujianIds.has(item.ujianId));
 	const visibleUnitIds = new Set(
 
-		ujian.flatMap((item) => parseJson<string[]>(item.groupIds, [])),
+		ujianPenuh.flatMap((item) => parseJson<string[]>(item.groupIds, [])),
 	);
-	const visiblePesertaIds = new Set(sesi.map((item) => item.pesertaId));
-	const includeAllPeserta = ujian.some(
-		(item) => parseJson<string[]>(item.groupIds, []).length === 0,
-	);
+	// Ujian kelas tidak memakai groupIds; pesertanya adalah anggota kelas mata kuliah itu.
+	const visiblePesertaIds = new Set([
+		...sesi.map((item) => item.pesertaId),
+		...ujianPenuh.flatMap((item) => (item.penawaranId && penawaranById.get(item.penawaranId)?.pesertaIds) || []),
+	]);
 	const users = rows.users.filter((item) => {
 		if (item.id === caller.id) return true;
 		if (item.role !== "mahasiswa") return false;
-		if (includeAllPeserta) return true;
 		if (visiblePesertaIds.has(item.id)) return true;
 		return item.unitId ? visibleUnitIds.has(item.unitId) : false;
 
@@ -265,6 +282,6 @@ export async function buildSnapshotForUser(caller: UserRow): Promise<Snapshot> {
 	}
 	const rows = await loadSnapshotRows();
 	if (caller.role === "super_admin") return adminSnapshot(rows);
-	if (caller.role === "admin_prodi" || caller.role === "evaluator") return operatorSnapshot(rows, caller);
+	if (isOperatorRole(caller.role)) return operatorSnapshot(rows, caller);
 	return pesertaSnapshot(rows, caller);
 }

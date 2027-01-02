@@ -2,7 +2,8 @@ import { prisma } from "./prisma";
 import { parseJson } from "./json";
 import { validateSession, readSessionToken } from "./session";
 import type { NavKey, Ujian } from "@/lib/cbt/types";
-import type { UserRow } from "../repos/mappers";
+import { isExamManagerRole, isOperatorRole } from "@/lib/cbt/roles";
+import { parseRoleAccess, type UserRow } from "../repos/mappers";
 import { resolveOperatorScopes, requestedUjianScopeAllowed } from "@/lib/cbt/ujian-scope";
 // @ts-expect-error -- seed helper is an untyped .mjs module
 
@@ -22,23 +23,14 @@ const OPERATOR_SESSION_KEYS: NavKey[] = [
 	"leaderboard",
 ];
 
-export function allowedTopikIdsForCaller(caller: UserRow): Set<string> | null {
-	if (caller.role === "super_admin") return null;
-	if (caller.role !== "admin_prodi" && caller.role !== "evaluator") return new Set();
-	const scope = resolveOperatorScopes(caller.allowedTopikIds, caller.mataKuliahIds);
-	if (scope.status === "denied") return new Set();
-	if (scope.status === "unrestricted") return null;
-	return new Set(scope.topikIds);
-}
-
 export async function operatorAccessKeys(role: string): Promise<Set<NavKey>> {
 	const config = await prisma.appConfig.findUnique({ where: { id: "app" } });
-	const roleAccess = parseJson<Record<string, string[]>>(config?.roleAccess ?? "{}", {});
+	const roleAccess = parseRoleAccess(config?.roleAccess ?? "{}");
 	return new Set((roleAccess[role] ?? []) as NavKey[]);
 }
 
 export async function operatorHasNav(caller: UserRow, key: NavKey): Promise<boolean> {
-	if (caller.role !== "admin_prodi" && caller.role !== "evaluator") return false;
+	if (!isOperatorRole(caller.role)) return false;
 	const keys = await operatorAccessKeys(caller.role);
 	return keys.has(key);
 }
@@ -47,14 +39,14 @@ export async function operatorHasAnyNav(
 	caller: UserRow,
 	keys: NavKey[],
 ): Promise<boolean> {
-	if (caller.role !== "admin_prodi" && caller.role !== "evaluator") return false;
+	if (!isOperatorRole(caller.role)) return false;
 	const allowed = await operatorAccessKeys(caller.role);
 	return keys.some((key) => allowed.has(key));
 }
 
 export async function operatorCanTouchTopikId(caller: UserRow, topikId: string): Promise<boolean> {
 	if (caller.role === "super_admin") return true;
-	if (caller.role !== "admin_prodi" && caller.role !== "evaluator") return false;
+	if (!isOperatorRole(caller.role)) return false;
 	const scope = resolveOperatorScopes(caller.allowedTopikIds, caller.mataKuliahIds);
 	if (scope.status === "denied") return false;
 	if (scope.status === "unrestricted") return true;
@@ -86,7 +78,7 @@ export async function operatorCanTouchUjianInput(
 	item: Pick<Ujian, "mataKuliahId" | "penawaranId" | "topicSets">,
 ): Promise<boolean> {
 	if (caller.role === "super_admin") return true;
-	if (caller.role !== "admin_prodi" && caller.role !== "evaluator") return false;
+	if (!isOperatorRole(caller.role)) return false;
 	const scope = resolveOperatorScopes(caller.allowedTopikIds, caller.mataKuliahIds);
 	if (scope.status === "denied") return false;
 	const unrestricted = scope.status === "unrestricted";
@@ -111,25 +103,21 @@ export async function operatorCanTouchUjianInput(
 	});
 }
 
-export async function operatorCanTouchModul(
-	caller: UserRow,
-	modulId: string,
-): Promise<boolean> {
+/** Mengubah struktur bank soal butuh mata kuliahnya, bukan sekadar satu topik di dalamnya. */
+export function operatorCanManageCourse(caller: UserRow, mataKuliahId: unknown): boolean {
 	if (caller.role === "super_admin") return true;
-	if (caller.role !== "admin_prodi" && caller.role !== "evaluator") return false;
+	if (!isExamManagerRole(caller.role)) return false;
 	const scope = resolveOperatorScopes(caller.allowedTopikIds, caller.mataKuliahIds);
-	if (scope.status === "denied") return false;
 	if (scope.status === "unrestricted") return true;
+	return scope.status === "scoped" && typeof mataKuliahId === "string" && scope.mataKuliahIds.includes(mataKuliahId);
+}
 
-	if (scope.mataKuliahIds.length > 0) {
-		const modul = await prisma.modul.findUnique({ where: { id: modulId } });
-		if (modul?.mataKuliahId && scope.mataKuliahIds.includes(modul.mataKuliahId)) return true;
-	}
-
-	const count = await prisma.topik.count({
-		where: { modulId, id: { in: scope.topikIds } },
+export async function operatorCanManageModul(caller: UserRow, modulId: string): Promise<boolean> {
+	const modul = await prisma.modul.findUnique({
+		where: { id: modulId },
+		select: { mataKuliahId: true },
 	});
-	return count > 0;
+	return !!modul && operatorCanManageCourse(caller, modul.mataKuliahId);
 }
 
 export async function operatorCanTouchSoal(

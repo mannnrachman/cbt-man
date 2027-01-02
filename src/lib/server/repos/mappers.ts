@@ -84,6 +84,13 @@ export const DEFAULT_OPERATOR_ROLE_ACCESS = [
 	"leaderboard",
 ] as const;
 
+export function parseRoleAccess(value: string | null | undefined): Record<string, string[]> {
+	return parseJson<Record<string, string[]>>(value, {
+		admin_prodi: [...DEFAULT_OPERATOR_ROLE_ACCESS],
+		evaluator: [...DEFAULT_EVALUATOR_ROLE_ACCESS],
+	});
+}
+
 export const DEFAULT_EVALUATOR_ROLE_ACCESS = [
 	"dashboard",
 	"hasil",
@@ -222,10 +229,7 @@ export function buildConfig(config: SnapshotRows["config"]): AppConfig {
 		pesanLogin: config?.pesanLogin ?? "Selamat datang di aplikasi ujian online",
 		mobileLock: config?.mobileLock ?? false,
 		multiDevice: config?.multiDevice ?? false,
-		roleAccess: parseJson(config?.roleAccess, {
-			admin_prodi: [...DEFAULT_OPERATOR_ROLE_ACCESS],
-			evaluator: [...DEFAULT_EVALUATOR_ROLE_ACCESS],
-		}),
+		roleAccess: parseRoleAccess(config?.roleAccess),
 	};
 }
 

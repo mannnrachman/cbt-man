@@ -137,7 +137,7 @@ test("operator scope parsing fails closed for malformed or non-string arrays", (
   const auth = read("src/lib/server/db/auth.ts");
   assert.match(auth, /resolveOperatorScopes\(caller\.allowedTopikIds, caller\.mataKuliahIds\)/);
   assert.match(auth, /if \(scope\.status === "denied"\) return false/);
-  assert.match(auth, /if \(scope\.status === "denied"\) return new Set\(\)/);
+  assert.match(auth, /scope\.status === "scoped" && typeof mataKuliahId === "string" && scope\.mataKuliahIds\.includes/);
 
   const snapshot = read("src/lib/server/repos/snapshot.ts");
   assert.match(snapshot, /resolveOperatorScopes\(caller\.allowedTopikIds, caller\.mataKuliahIds\)/);

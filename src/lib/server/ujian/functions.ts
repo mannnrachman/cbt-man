@@ -14,10 +14,11 @@ import {
 } from "../db/auth";
 import { getExamAudienceMode } from "@/lib/cbt/exam-audience";
 import type { Ujian, TokenUjian } from "@/lib/cbt/types";
+import { isExamManagerRole, isOperatorRole } from "@/lib/cbt/roles";
 import { requireAuditLog, writeAuditLog } from "../db/audit";
 import { Prisma } from "@prisma/client";
 import { stringifyJson, toBigInt, parseJson } from "../db/json";
-import { mapToken, mapUjian } from "../repos/mappers";
+import { mapToken, mapUjian, parseRoleAccess } from "../repos/mappers";
 import { uid } from "../db/id.server";
 import { randomBytes } from "node:crypto";
 import { checkRateLimit, clearRateLimit } from "@/lib/cbt/rate-limit";
@@ -117,7 +118,7 @@ export const mutateUjianServer = createServerFn({ method: "POST" })
 			
 			const { action, payload } = data;
 			
-			if (caller.role === "admin_prodi") {
+			if (isExamManagerRole(caller.role)) {
 				if (!(await operatorHasNav(caller, "ujian")))
 					return { ok: false as const, error: "Forbidden" };
 				if (action === "bulkSet") return { ok: false as const, error: "Forbidden" };
@@ -253,7 +254,7 @@ export const extendJadwalUjianServer = createServerFn({ method: "POST" })
 			const caller = await requireCaller();
 			if (!caller) return { ok: false as const, error: "Forbidden" };
 
-			if (caller.role === "admin_prodi") {
+			if (isExamManagerRole(caller.role)) {
 				if (!(await operatorHasNav(caller, "ujian"))) {
 					return { ok: false as const, error: "Forbidden" };
 				}
@@ -319,7 +320,7 @@ export const mutateTokenServer = createServerFn({ method: "POST" })
 			
 			const { action, payload } = data;
 			
-			if (caller.role === "admin_prodi") {
+			if (isExamManagerRole(caller.role)) {
 				if (!(await operatorHasNav(caller, "ujian")))
 					return { ok: false as const, error: "Forbidden" };
 				const id = action === "remove" ? undefined : (payload as TokenUjian).ujianId;
@@ -424,11 +425,11 @@ export const generateExamTokensServer = createServerFn({ method: "POST" })
 		await seedIfNeeded();
 		const caller = await requireCaller();
 		if (!caller) return { ok: false as const, error: "Unauthorized" };
-		if (caller.role !== "super_admin" && caller.role !== "admin_prodi") {
+		if (caller.role !== "super_admin" && !isExamManagerRole(caller.role)) {
 			return { ok: false as const, error: "Forbidden" };
 		}
 
-		if (caller.role === "admin_prodi") {
+		if (isExamManagerRole(caller.role)) {
 			if (!(await operatorCanTouchUjian(caller, data.ujianId))) {
 				return { ok: false as const, error: "Forbidden" };
 			}
@@ -524,7 +525,7 @@ export const deleteExamTokenServer = createServerFn({ method: "POST" })
 			await seedIfNeeded();
 			const caller = await requireCaller();
 			if (!caller) return { ok: false as const, error: "Unauthorized" };
-			if (caller.role !== "super_admin" && caller.role !== "admin_prodi") {
+			if (caller.role !== "super_admin" && !isExamManagerRole(caller.role)) {
 				return { ok: false as const, error: "Forbidden" };
 			}
 
@@ -534,7 +535,7 @@ export const deleteExamTokenServer = createServerFn({ method: "POST" })
 			});
 			if (!token) return { ok: false as const, error: "Token tidak ditemukan" };
 
-			if (caller.role === "admin_prodi") {
+			if (isExamManagerRole(caller.role)) {
 				if (!(await operatorCanTouchUjian(caller, token.ujianId))) {
 					return { ok: false as const, error: "Forbidden" };
 				}
@@ -661,7 +662,7 @@ export const fetchUjianByIdServer = createServerFn({ method: "POST" })
 		const row = await prisma.ujian.findUnique({ where: { id: data.id } });
 		if (!row) return { ok: false as const, error: "Not found" };
 
-		if (caller.role === "admin_prodi" || caller.role === "evaluator") {
+		if (isOperatorRole(caller.role)) {
 			if (!(await operatorCanTouchUjian(caller, row.id))) return { ok: false as const, error: "Forbidden" };
 		} else if (caller.role === "mahasiswa") {
 			if (!(await pesertaCanTouchUjian(caller, row.id))) return { ok: false as const, error: "Forbidden" };
@@ -683,7 +684,7 @@ export const getFullConfigServer = createServerFn({ method: "GET" }).handler(
 			pesanLogin: row.pesanLogin,
 			mobileLock: row.mobileLock,
 			multiDevice: row.multiDevice,
-			roleAccess: parseJson<Record<string, string[]>>(row.roleAccess, {}),
+			roleAccess: parseRoleAccess(row.roleAccess),
 		};
 	}
 );
