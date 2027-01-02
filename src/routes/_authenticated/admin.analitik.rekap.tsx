@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
-import { sesiRepo, usersRepo, unitAkademikRepo, mataKuliahRepo, semesterRepo, esaiBelumDinilai } from "@/lib/cbt/repos";
+import { sesiRepo, usersRepo, unitAkademikRepo, mataKuliahRepo, semesterRepo, esaiBelumDinilai, configRepo, useDataPanel } from "@/lib/cbt/repos";
 import { akhirHari, awalHari, formatWaktu, formatWaktuEkspor, ZONA } from "@/lib/cbt/time";
 
 import { Card, CardContent } from "@/components/ui/card";
@@ -22,12 +22,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Download, BookOpen, CalendarDays, BadgeCheck } from "lucide-react";
+import { Download, BookOpen, CalendarDays } from "lucide-react";
 import { exportSheet } from "@/lib/cbt/excel";
 import { statusNilai } from "@/lib/cbt/scoring";
 import { StatusBadge } from "@/components/cbt/StatusBadge";
 import { useAuthStore } from "@/lib/cbt/auth-store";
 import { visibleUjians } from "@/lib/cbt/access";
+import { persenNilai } from "@/lib/cbt/analisis";
+import { canAccessAdminPath } from "./admin";
 
 export const Route = createFileRoute("/_authenticated/admin/analitik/rekap")({
   component: RekapPage,
@@ -35,7 +37,9 @@ export const Route = createFileRoute("/_authenticated/admin/analitik/rekap")({
 
 function RekapPage() {
   const user = useAuthStore((s) => s.user);
+  useDataPanel();
   const ujians = visibleUjians(user);
+  const bolehHasil = !!user && canAccessAdminPath(user, "/admin/analitik", configRepo.get());
   const visibleUjianIds = new Set(ujians.map((u) => u.id));
   const units = unitAkademikRepo.all();
   const users = usersRepo.all();
@@ -75,7 +79,7 @@ function RekapPage() {
       semester: smt?.nama ?? "-",
       skor: s.skorTotal ?? 0,
       maks: s.maxSkor ?? 0,
-      persen: s.maxSkor ? Math.round(((s.skorTotal ?? 0) / s.maxSkor) * 1000) / 10 : 0,
+      persen: persenNilai(s),
       menunggu: esaiBelumDinilai(s),
       durasi,
       tanggal: s.selesaiAt ? formatWaktu(s.selesaiAt) : "-",
@@ -94,9 +98,9 @@ function RekapPage() {
   return (
     <div className="space-y-6 pb-12">
       <div className="p-6 rounded-lg border">
-        <Link to="/admin/analitik" className="text-sm font-medium text-muted-foreground hover:text-primary transition-colors flex items-center gap-1 w-fit mb-3">
+        {bolehHasil && <Link to="/admin/analitik" className="text-sm font-medium text-muted-foreground hover:text-primary transition-colors flex items-center gap-1 w-fit mb-3">
           ← Kembali ke daftar analitik
-        </Link>
+        </Link>}
         <h1 className="text-2xl font-semibold tracking-tight">Rekap Hasil Ujian</h1>
         <p className="text-sm text-muted-foreground mt-1">Saring dan ekspor hasil ujian peserta ke dalam format Microsoft Excel.</p>
       </div>
@@ -195,12 +199,7 @@ function RekapPage() {
                   {r.menunggu > 0 ? (
                     <StatusBadge tone="warn">{statusNilai(r.menunggu)}</StatusBadge>
                   ) : (
-                    <Badge
-                      variant={r.persen >= 75 ? "default" : r.persen >= 50 ? "secondary" : "destructive"}
-                      className="gap-1 font-semibold"
-                    >
-                      <BadgeCheck className="h-3.5 w-3.5" /> {r.persen}%
-                    </Badge>
+                    <Badge variant="secondary" className="font-semibold">{r.persen}%</Badge>
                   )}
                 </TableCell>
                 <TableCell className="p-4">

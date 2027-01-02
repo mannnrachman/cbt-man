@@ -1,8 +1,9 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { prisma } from "../db/prisma";
-import { OPERATOR_SESSION_KEYS, operatorCanTouchUjian, operatorHasAnyNav, requireCaller } from "../db/auth";
+import { LEMBAR_JAWABAN_KEYS, operatorCanTouchUjian, operatorHasAnyNav, requireCaller } from "../db/auth";
 import { writeAuditLog } from "../db/audit";
+import { pesanGalat } from "../db/galat";
 import { stringifyJson } from "../db/json";
 import { mapSesi, mapSoal } from "../repos/mappers";
 import { isOperatorRole } from "@/lib/cbt/roles";
@@ -58,7 +59,7 @@ export const gradeEssayServer = createServerFn({ method: "POST" })
 				!!target &&
 				(caller.role === "super_admin" ||
 					(isOperatorRole(caller.role) &&
-						(await operatorHasAnyNav(caller, OPERATOR_SESSION_KEYS)) &&
+						(await operatorHasAnyNav(caller, LEMBAR_JAWABAN_KEYS)) &&
 						(await operatorCanTouchUjian(caller, target.ujianId))));
 			if (!allowed) return gagal("Anda tidak memiliki akses untuk menilai sesi ini.");
 
@@ -135,7 +136,6 @@ export const gradeEssayServer = createServerFn({ method: "POST" })
 				return { ok: true, error: "", sesi: keadaan(baru) };
 			});
 		} catch (err) {
-			console.error("[gradeEssayServer]", err);
-			return gagal("Nilai gagal disimpan. Coba lagi.");
+			return gagal(pesanGalat("gradeEssayServer", err, "Nilai gagal disimpan. Coba lagi."));
 		}
 	});

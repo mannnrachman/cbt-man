@@ -23,7 +23,7 @@ async function setup(t) {
   const r = await examRuntime();
   t.after(() => r.close());
   await r.prisma.appConfig.create({
-    data: { id: "app", roleAccess: JSON.stringify({ admin_prodi: ["modul", "files", "evaluasi"], evaluator: ["evaluasi"] }) },
+    data: { id: "app", roleAccess: JSON.stringify({ admin_prodi: ["modul", "files", "evaluasi", "laporan"], evaluator: ["evaluasi", "laporan"] }) },
   });
   const { buildSnapshotForUser } = r.server("repos/snapshot");
   return {
@@ -155,7 +155,7 @@ test("isi sesi, analisis, soal, dan pemakaian file ditolak di luar cakupan atau 
   assert.deepEqual(await pemakaian("pengelola"), { f_satu: 2, f_audio: 1 });
   assert.deepEqual(await pemakaian("lain"), { f_dua: 1 });
 
-  await r.prisma.appConfig.update({ where: { id: "app" }, data: { roleAccess: '{"pengelola":["dashboard"]}' } });
+  await r.prisma.appConfig.update({ where: { id: "app" }, data: { roleAccess: '{"admin_prodi":["dashboard"]}' } });
   for (const [fn, data] of [[getSesiDetailServer, sesi], [getSesiAnalisisServer, ujian], [getSoalTopikServer, topik], [getPemakaianFileServer]]) {
     assert.equal(await ok("pengelola", fn, data), false);
   }
@@ -200,4 +200,30 @@ test("analisis mengambil semua sesi bertahap dan mengirim tiap versi soal sekali
   // Bagian yang gagal tidak pernah menjadi analisis sebagian, dan galat mentah tidak ditampilkan.
   [panggilan, gagalPada] = [0, 2];
   await assert.rejects(client.muatSesiAnalisis("u1"), /Data gagal dimuat\. Periksa koneksi/);
+});
+
+test("mematikan menu Hasil dan Laporan menutup datanya di server", async (t) => {
+  const r = await setup(t);
+  await r.addUjian("u1");
+  await r.addSesi("se1", "u1", [esai("e1")]);
+  const { gradeEssayServer } = r.server("sesi/grading");
+  const akses = async (menu) => {
+    await r.prisma.appConfig.update({ where: { id: "app" }, data: { roleAccess: JSON.stringify({ admin_prodi: menu }) } });
+    const { sesi } = await r.view("pengelola");
+    const lama = JSON.parse((await r.prisma.sesiUjian.findUnique({ where: { id: "se1" } })).jawaban)[0];
+    return {
+      lembar: (await r.as("pengelola", r.detail.getSesiDetailServer, { sesiId: "se1" })).ok,
+      menilai: (await r.as("pengelola", gradeEssayServer, {
+        sesiId: "se1", soalId: "e1", skor: 5, catatan: "",
+        sebelumnya: { skor: lama.skor ?? null, catatan: lama.catatanGrader ?? "" },
+      })).ok,
+      analisis: (await r.as("pengelola", r.detail.getSesiAnalisisServer, { ujianId: "u1" })).ok,
+      nilai: "skorTotal" in sesi[0],
+    };
+  };
+  assert.deepEqual(await akses(["hasil"]), { lembar: true, menilai: true, analisis: false, nilai: true });
+  assert.deepEqual(await akses(["laporan"]), { lembar: false, menilai: false, analisis: true, nilai: true });
+  assert.deepEqual(await akses(["evaluasi"]), { lembar: true, menilai: true, analisis: false, nilai: true });
+  assert.deepEqual(await akses(["ujian", "leaderboard"]), { lembar: false, menilai: false, analisis: false, nilai: true });
+  assert.deepEqual(await akses(["dashboard"]), { lembar: false, menilai: false, analisis: false, nilai: false });
 });

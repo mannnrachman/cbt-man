@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
-import { tahunAkademikRepo } from "@/lib/cbt/repos";
+import { hydrateRepos, invalidateReposCache, tahunAkademikRepo, useDataPanel } from "@/lib/cbt/repos";
 import { mutateTahunAkademikServer } from "@/lib/server/akademik/functions";
 import { uid } from "@/lib/cbt/storage";
 import type { TahunAkademik } from "@/lib/cbt/types";
@@ -29,7 +29,8 @@ export const Route = createFileRoute("/_authenticated/admin/akademik/tahun-akade
 
 function TahunAkademikPage() {
   const { confirm, dialog } = useConfirmDialog();
-  const [items, setItems] = useState<TahunAkademik[]>(tahunAkademikRepo.all());
+  useDataPanel();
+  const items = tahunAkademikRepo.all();
   const [editing, setEditing] = useState<TahunAkademik | null>(null);
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({ id: "", nama: "", aktif: false });
@@ -54,7 +55,6 @@ function TahunAkademikPage() {
       return;
     }
     tahunAkademikRepo.forget(id);
-    setItems(tahunAkademikRepo.all());
     toast.success("Tahun Akademik dihapus");
   }
 
@@ -69,8 +69,9 @@ function TahunAkademikPage() {
       toast.error(res.error || "Gagal menyimpan");
       return;
     }
-    tahunAkademikRepo.upsert(payload);
-    setItems(tahunAkademikRepo.all());
+    // Mengaktifkan satu tahun menonaktifkan yang lain, jadi semuanya diambil ulang.
+    invalidateReposCache();
+    await hydrateRepos().catch(() => undefined);
     toast.success("Tahun Akademik disimpan");
     setOpen(false);
   }

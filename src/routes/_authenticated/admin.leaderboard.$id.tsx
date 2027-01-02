@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useParams } from "@tanstack/react-router";
-import { ujianRepo, sesiRepo, usersRepo, esaiBelumDinilai } from "@/lib/cbt/repos";
+import { ujianRepo, sesiRepo, usersRepo, esaiBelumDinilai, useDataPanel } from "@/lib/cbt/repos";
 import { statusNilai, urutkanPeringkat } from "@/lib/cbt/scoring";
 import { StatusBadge } from "@/components/cbt/StatusBadge";
 import { Card, CardContent } from "@/components/ui/card";
@@ -10,6 +10,7 @@ export const Route = createFileRoute("/_authenticated/admin/leaderboard/$id")({
 });
 
 function Leaderboard() {
+  useDataPanel();
   const { id } = useParams({ from: "/_authenticated/admin/leaderboard/$id" });
   const ujian = ujianRepo.byId(id);
   if (!ujian) return <div>Tidak ditemukan</div>;

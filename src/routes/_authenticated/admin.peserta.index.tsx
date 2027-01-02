@@ -19,6 +19,7 @@ import { Badge } from "@/components/ui/badge";
 import { Pencil, Trash2, Plus, Printer, Upload, Users as UsersIcon, Activity, Search, Loader2, ChevronLeft, ChevronRight, FileX } from "lucide-react";
 import { toast } from "sonner";
 import { useConfirmDialog } from "@/components/cbt/ConfirmDialog";
+import { tandaiDataUsang } from "@/lib/cbt/repos";
 
 export const Route = createFileRoute("/_authenticated/admin/peserta/")({
   component: PesertaPage,
@@ -55,6 +56,7 @@ function PesertaPage() {
   const itemsPerPage = 10;
 
   function refresh() {
+    tandaiDataUsang();
     setSelectedIds([]);
     router.invalidate();
   }

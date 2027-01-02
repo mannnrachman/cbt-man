@@ -1,6 +1,6 @@
 import { createFileRoute, Link, useParams } from "@tanstack/react-router";
 import { useState } from "react";
-import { hydrateRepos, modulRepo, topikRepo, soalRepo } from "@/lib/cbt/repos";
+import { hydrateRepos, modulRepo, topikRepo, soalRepo, useDataPanel } from "@/lib/cbt/repos";
 import { uid } from "@/lib/cbt/storage";
 import type { Topik } from "@/lib/cbt/types";
 import { Button } from "@/components/ui/button";
@@ -21,14 +21,11 @@ function TopikPage() {
   const { confirm, dialog } = useConfirmDialog();
   const { id: modulId } = useParams({ from: "/_authenticated/admin/modul/$id/topik" });
   const user = useAuthStore((s) => s.user);
+  useDataPanel();
+  const allowedSet = allowedTopikIdSet(user);
   const modul = modulRepo.byId(modulId);
   const canEdit = canManageCourse(user, modul?.mataKuliahId);
-  // Dihitung ulang setiap kali: topik yang baru ditambahkan belum ada di cakupan saat halaman dibuka.
-  const filterMine = (list: Topik[]) => {
-    const allowedSet = allowedTopikIdSet(user);
-    return list.filter((t) => t.modulId === modulId && (!allowedSet || allowedSet.has(t.id)));
-  };
-  const [topiks, setTopiks] = useState<Topik[]>(filterMine(topikRepo.all()));
+  const topiks = topikRepo.all().filter((t) => t.modulId === modulId && (!allowedSet || allowedSet.has(t.id)));
   const [nama, setNama] = useState("");
   const [editingTopik, setEditingTopik] = useState<Topik | null>(null);
   const [editDialogOpen, setEditDialogOpen] = useState(false);
@@ -45,7 +42,6 @@ function TopikPage() {
   async function finish(success: string) {
     const { ok } = await topikRepo.flush();
     if (!ok) await hydrateRepos().catch(() => undefined);
-    setTopiks(filterMine(topikRepo.all()));
     if (ok) toast.success(success);
     return ok;
   }

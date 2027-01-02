@@ -61,7 +61,7 @@ const ALLOWED_ATTR = ["href", "src", "alt", "title", "class", "colspan", "rowspa
 // images rewritten to data: URLs need. Adding it globally would also re-enable
 // data: on <a href> (a latent XSS vector in legacy/embedded webviews).
 const ALLOWED_URI_REGEXP =
-  /^(?:(?:(?:f|ht)tps?|mailto|tel|callto|sms|cid|xmpp|matrix):|file:\/\/[a-z0-9_]+$|[^a-z]|[a-z+.-]+(?:[^a-z+.\-:]|$))/i;
+  /^(?:(?:(?:f|ht)tps?|mailto|tel|callto|sms|cid|xmpp|matrix):|file:\/\/[a-z0-9_-]+$|[^a-z]|[a-z+.-]+(?:[^a-z+.\-:]|$))/i;
 
 // A "<" that cannot open a tag is text: imported formulas such as `$a<b$` would
 // otherwise be parsed as markup and lose everything after the sign.

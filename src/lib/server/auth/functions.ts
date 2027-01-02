@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getRequestHeaders } from "@tanstack/start-server-core";
 import { getClientIp } from "@/lib/cbt/cidr";
-import { checkRateLimit, MAX_LOGIN_PER_IP, clearRateLimit, recordRateLimit } from "@/lib/cbt/rate-limit";
+import { checkRateLimit, clearRateLimit, recordRateLimit } from "@/lib/cbt/rate-limit";
 import { verifyPassword } from "@/lib/cbt/hash";
 import { publicUser } from "../repos/mappers";
 import { prisma } from "../db/prisma";
@@ -26,7 +26,7 @@ export const loginServer = createServerFn({ method: "POST" })
 		await seedIfNeeded();
 		const ip = getClientIp();
 		const username = data.username.toLowerCase();
-		const ipCheck = checkRateLimit(ip, "login:ip", { record: false, max: MAX_LOGIN_PER_IP });
+		const ipCheck = checkRateLimit(ip, "login:ip", { record: false });
 		if (!ipCheck.ok) {
 			return { ok: false as const, error: ipCheck.error };
 		}
@@ -40,7 +40,7 @@ export const loginServer = createServerFn({ method: "POST" })
 		});
 		const invalidCreds = { ok: false as const, error: "Username atau password salah" };
 		if (!user || !user.aktif || !(await verifyPassword(data.password, user.passwordHash))) {
-			recordRateLimit(ip, "login:ip", MAX_LOGIN_PER_IP);
+			recordRateLimit(ip, "login:ip");
 			recordRateLimit(username, "login:user");
 			if (user && !user.aktif) return { ok: false as const, error: "Akun dinonaktifkan" };
 			return invalidCreds;

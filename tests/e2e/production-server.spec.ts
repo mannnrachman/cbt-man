@@ -231,3 +231,23 @@ test("admin pages work without policy violations", async ({ page }) => {
     await settled(page);
   }
 });
+
+test("oversized and failing requests answer in plain words, without internals", async ({ page }) => {
+  await page.goto(`${base}/login-admin`);
+  await page.getByLabel("Nama pengguna").fill("admin");
+  await page.getByLabel("Kata sandi", { exact: true }).fill(process.env.ADMIN_PASSWORD ?? "e2e-smoke");
+  const [login] = await Promise.all([
+    page.waitForRequest((request) => request.method() === "POST" && request.url().includes("_serverFn")),
+    page.getByRole("button", { name: "Masuk", exact: true }).click(),
+  ]);
+  await expect(page).toHaveURL(/\/admin$/);
+  const kirim = (ukuran: number) => page.evaluate(async ([target, panjang]) => {
+    const headers = { "x-tsr-serverfn": "true", ...(panjang ? { "content-type": "application/json" } : {}) };
+    const body = panjang ? "x".repeat(Number(panjang)) : undefined;
+    return (await fetch(String(target), { method: "POST", headers, body })).text();
+  }, [login.url(), ukuran]);
+  expect(await kirim(30 * 1024 * 1024)).toContain("Data yang dikirim terlalu besar (maksimal 24 MB)");
+  const gagal = await kirim(0);
+  expect(gagal).toMatch(/Permintaan gagal diproses\. Muat ulang halaman lalu coba lagi\. \(kode [0-9A-F]{8}\)/);
+  expect(gagal).not.toMatch(/invalid_type|expected|undefined/);
+});

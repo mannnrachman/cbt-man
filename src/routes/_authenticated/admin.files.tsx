@@ -7,8 +7,10 @@ import {
   getObjectURL,
   type FileMeta,
 } from "@/lib/cbt/files";
+import { pesanGagal } from "@/lib/cbt/pesan-gagal";
 import { unitAkademikRepo } from "@/lib/cbt/repos";
 import { muatPemakaianFile, useDetail } from "@/lib/cbt/detail";
+import { usePenyimpanan } from "@/lib/cbt/penyimpanan";
 import type { UnitAkademik } from "@/lib/cbt/types";
 import { useAuthStore } from "@/lib/cbt/auth-store";
 import { Card, CardContent } from "@/components/ui/card";
@@ -19,6 +21,8 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { AdminPage, AdminPageHeader } from "@/components/cbt/AdminPage";
 import { GagalMuat } from "@/components/cbt/MuatData";
+import { PeringatanPenyimpanan } from "@/components/cbt/Penyimpanan";
+import { ukuranFile } from "@/lib/cbt/batas";
 import { useConfirmDialog } from "@/components/cbt/ConfirmDialog";
 
 export const Route = createFileRoute("/_authenticated/admin/files")({
@@ -53,9 +57,11 @@ function FilesPage() {
   const myJurusan = jurusans.find(j => j.id === myJurusanId);
 
   const pemakaian = useDetail(["pemakaian-file"], muatPemakaianFile);
+  const ruang = usePenyimpanan();
   const usageMap = pemakaian.isSuccess ? pemakaian.data : null;
 
   async function refresh() {
+    void ruang.refetch();
     const list = await listFiles();
     setFiles(list);
     const u: Record<string, string> = {};
@@ -124,7 +130,7 @@ function FilesPage() {
           await putFile(f, targetJurusan, targetBucketId);
           successCount++;
         } catch (e) {
-          toast.error(`Gagal upload ${f.name}: ${e instanceof Error ? e.message : String(e)}`);
+          toast.error(`Gagal upload ${f.name}: ${pesanGagal(e)}`);
         }
       }
       
@@ -134,7 +140,7 @@ function FilesPage() {
         try {
           await refresh();
         } catch (e) {
-          toast.error(`Gagal memuat ulang daftar file: ${e instanceof Error ? e.message : String(e)}`);
+          toast.error(`Gagal memuat ulang daftar file: ${pesanGagal(e)}`);
         }
       }
     } finally {
@@ -224,6 +230,13 @@ function FilesPage() {
 
       {pemakaian.isError && (
         <GagalMuat pesan={`Pemakaian file belum diketahui. ${pemakaian.error.message}`} sibuk={pemakaian.isFetching} onUlangi={() => void pemakaian.refetch()} />
+      )}
+
+      <PeringatanPenyimpanan />
+      {ruang.data && (
+        <p className="text-label text-muted-foreground">
+          Terpakai {ukuranFile(ruang.data.terpakai)} dari {ukuranFile(ruang.data.batas)} · sisa {ukuranFile(ruang.data.sisa)} · maksimal 10 MB per file
+        </p>
       )}
 
       <div className="flex flex-col sm:flex-row gap-4 sm:items-center pb-2">
@@ -401,10 +414,10 @@ function FilesPage() {
                           try {
                             await refresh();
                           } catch (e) {
-                            toast.error(`Gagal memuat ulang daftar file: ${e instanceof Error ? e.message : String(e)}`);
+                            toast.error(`Gagal memuat ulang daftar file: ${pesanGagal(e)}`);
                           }
                         } catch (e) {
-                          toast.error(`Gagal menghapus file: ${e instanceof Error ? e.message : String(e)}`);
+                          toast.error(`Gagal menghapus file: ${pesanGagal(e)}`);
                         }
                       }}
                       title="Hapus Permanen"

@@ -1,6 +1,6 @@
 import { createFileRoute, Link, Outlet, useParams, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { ujianRepo, unitAkademikRepo, hydrateRepos, invalidateReposCache, mataKuliahRepo, semesterRepo, penawaranRepo, sesiRepo } from "@/lib/cbt/repos";
+import { ujianRepo, unitAkademikRepo, hydrateRepos, invalidateReposCache, mataKuliahRepo, semesterRepo, penawaranRepo, sesiRepo, configRepo, tandaiDataUsang } from "@/lib/cbt/repos";
 
 import { uid } from "@/lib/cbt/storage";
 import { formatWaktu, fromDateTimeLocal, toDateTimeLocal, ZONA } from "@/lib/cbt/time";
@@ -43,6 +43,7 @@ import {
   visibleModuls,
   visibleTopiks,
 } from "@/lib/cbt/access";
+import { canAccessAdminPath } from "./admin";
 import { fetchUjianByIdServer, mutateUjianServer, extendJadwalUjianServer } from "@/lib/server/ujian/functions";
 
 export const Route = createFileRoute("/_authenticated/admin/ujian/$id")({
@@ -228,7 +229,8 @@ function UjianEditor() {
 
   function set<K extends keyof Ujian>(k: K, v: Ujian[K]) {
     if (u!.status !== "draft" || sesiRepo.all().some((s) => s.ujianId === id)) return;
-    setU({ ...u!, [k]: v });
+    // Satu pilihan dapat mengubah beberapa isian berurutan; isian sebelumnya tidak boleh tertimpa.
+    setU((lama) => lama && { ...lama, [k]: v });
   }
 
   function addTopicSet() {
@@ -288,8 +290,7 @@ function UjianEditor() {
       toast.error(result.error || "Gagal menyimpan perubahan");
       return;
     }
-    toast.success("Disimpan");
-    navigate({ to: "/admin/ujian" });
+    toast.success("Draf disimpan. Terbitkan bila sudah siap.");
   }
 
   async function publish() {
@@ -311,6 +312,7 @@ function UjianEditor() {
     }
     const published = { ...u!, status: "published" as const };
     setU(published);
+    tandaiDataUsang();
     toast.success("Paket ujian dipublikasikan");
   }
 
@@ -477,11 +479,13 @@ function UjianEditor() {
               <KeyRound className="mr-1 h-3.5 w-3.5 text-muted-foreground" /> Kelola Token
             </Link>
           </Button>
-          <Button asChild variant="outline" size="sm" className="h-8 text-label font-medium">
-            <Link to="/admin/analitik/$id" params={{ id: u.id }}>
-              <BarChart3 className="mr-1 h-3.5 w-3.5 text-muted-foreground" /> Analitik
-            </Link>
-          </Button>
+          {canAccessAdminPath(user!, "/admin/analitik", configRepo.get()) && (
+            <Button asChild variant="outline" size="sm" className="h-8 text-label font-medium">
+              <Link to="/admin/analitik/$id" params={{ id: u.id }}>
+                <BarChart3 className="mr-1 h-3.5 w-3.5 text-muted-foreground" /> Analitik
+              </Link>
+            </Button>
+          )}
         </div>
 
         {u.status === "published" && (
@@ -541,8 +545,8 @@ function UjianEditor() {
               {locked ? <RichView html={u.deskripsi} /> : <RichEditor value={u.deskripsi} onChange={(v) => set("deskripsi", v)} minHeight={80} />}
             </div>
           </div>
-          <details className="rounded-md border">
-            <summary className="cursor-pointer px-3 py-2 text-sm font-medium">Metadata akademik (opsional)</summary>
+          <details className="rounded-md border" open>
+            <summary className="cursor-pointer px-3 py-2 text-sm font-medium">Mata kuliah dan kelas (wajib sebelum diterbitkan)</summary>
             <div className="grid grid-cols-1 gap-3 border-t p-3 sm:grid-cols-3">
             <div>
               <Label>Mata Kuliah</Label>
@@ -595,7 +599,7 @@ function UjianEditor() {
                   })}
                 </SelectContent>
               </Select>
-              <p className="mt-1 text-label text-muted-foreground">Gunakan jika peserta dikelola melalui kelas mata kuliah.</p>
+              <p className="mt-1 text-label text-muted-foreground">Memilih kelas sekaligus mengisi mata kuliah dan semesternya. Mahasiswa di kelas itu menjadi peserta.</p>
             </div>
           </div>
           </details>

@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
 import { useState } from "react";
-import { sesiRepo, ujianRepo, mataKuliahRepo } from "@/lib/cbt/repos";
+import { sesiRepo, ujianRepo, mataKuliahRepo, useDataPanel } from "@/lib/cbt/repos";
 import { formatTanggal } from "@/lib/cbt/time";
 import { useAuthStore } from "@/lib/cbt/auth-store";
 import { visibleUjians } from "@/lib/cbt/access";
@@ -29,6 +29,7 @@ function formatDate(ts?: number) {
 
 function EvaluasiList() {
   const user = useAuthStore((s) => s.user);
+  useDataPanel();
   const [search, setSearch] = useState("");
 
   const visibleIds = new Set(visibleUjians(user).map((u) => u.id));

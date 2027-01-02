@@ -21,7 +21,7 @@ import { test } from "node:test";
 
 function extractFileIds(html) {
   const ids = [];
-  const re = /file:\/\/([a-z0-9_]+)/gi;
+  const re = /file:\/\/([a-z0-9_-]+)/gi;
   let match;
   while ((match = re.exec(html))) ids.push(match[1]);
   return ids;
@@ -90,7 +90,7 @@ function baseDb() {
     soal: [
       {
         id: "s_1",
-        detail: '<p><img src="file://f_soal"></p>',
+        detail: '<p><img src="file://f_so-al"></p>',
         pembahasan: '<img src="file://f_pemb">',
         audioFileId: "f_audio",
         jawaban: [{ detail: "<p>A</p>" }, { detail: '<img src="file://f_opt">' }],
@@ -104,7 +104,7 @@ test("allows a file referenced in an assigned exam description", () => {
 });
 
 test("allows a file referenced in a soal of the peserta's own sesi", () => {
-  assert.equal(pesertaCanAccessFile(peserta, "f_soal", baseDb()), true);
+  assert.equal(pesertaCanAccessFile(peserta, "f_so-al", baseDb()), true);
 });
 
 test("allows a soal pembahasan file once the sesi is finished and the exam publishes result detail", () => {
@@ -116,7 +116,7 @@ test("denies a soal pembahasan file while the sesi is still in progress", () => 
   db.sesi[0].status = "berlangsung";
   assert.equal(pesertaCanAccessFile(peserta, "f_pemb", db), false);
   // Non-pembahasan soal files stay accessible during the exam.
-  assert.equal(pesertaCanAccessFile(peserta, "f_soal", db), true);
+  assert.equal(pesertaCanAccessFile(peserta, "f_so-al", db), true);
   assert.equal(pesertaCanAccessFile(peserta, "f_opt", db), true);
 });
 
@@ -138,7 +138,7 @@ test("redaction wins when the same soal is shared with an ongoing sesi", () => {
   db.sesi.push({ pesertaId: "u_1", ujianId: "uj_ongoing", soalIds: ["s_1"], status: "berlangsung" });
   assert.equal(pesertaCanAccessFile(peserta, "f_pemb", db), false);
   // The question body itself remains accessible for the ongoing exam.
-  assert.equal(pesertaCanAccessFile(peserta, "f_soal", db), true);
+  assert.equal(pesertaCanAccessFile(peserta, "f_so-al", db), true);
 });
 
 test("allows the audioFileId of a soal in the peserta's own sesi", () => {
@@ -160,7 +160,7 @@ test("denies a completely unreferenced file id", () => {
 test("denies a soal file when the peserta has no sesi for that exam", () => {
   const db = baseDb();
   db.sesi = []; // no sesi → no soal-referenced files
-  assert.equal(pesertaCanAccessFile(peserta, "f_soal", db), false);
+  assert.equal(pesertaCanAccessFile(peserta, "f_so-al", db), false);
 });
 
 test("empty groupIds does not bypass participant assignment", () => {

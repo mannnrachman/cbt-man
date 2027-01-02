@@ -3,6 +3,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { prisma } from "../db/prisma";
+import { pesanGalat } from "../db/galat";
 import { requireCaller, seedIfNeeded } from "../db/auth";
 import { requireAuditLog } from "../db/audit";
 import type { UnitAkademik, TahunAkademik, Semester, MataKuliah, PenawaranMataKuliah } from "@/lib/cbt/types";
@@ -113,8 +114,7 @@ export const mutateUnitAkademikServer = createServerFn({ method: "POST" })
 			return { ok: true as const };
 		} catch (e: any) {
 			if (isMissingRow(e)) return { ok: false as const, error: "Unit akademik tidak ditemukan." };
-			console.error("[mutateUnitAkademikServer] Error:", e);
-			return { ok: false as const, error: "Gagal memproses data Unit Akademik. Pastikan data valid." };
+			return { ok: false as const, error: pesanGalat("mutateUnitAkademikServer", e, "Gagal memproses data Unit Akademik. Pastikan data valid.") };
 		}
 	});
 
@@ -174,8 +174,7 @@ export const mutateTahunAkademikServer = createServerFn({ method: "POST" })
 			return { ok: true as const };
 		} catch (e: any) {
 			if (isMissingRow(e)) return { ok: false as const, error: "Tahun Akademik tidak ditemukan." };
-			console.error("[mutateTahunAkademikServer] Error:", e);
-			return { ok: false as const, error: "Gagal memproses data Tahun Akademik." };
+			return { ok: false as const, error: pesanGalat("mutateTahunAkademikServer", e, "Gagal memproses data Tahun Akademik.") };
 		}
 	});
 
@@ -223,8 +222,7 @@ export const mutateSemesterServer = createServerFn({ method: "POST" })
 			return { ok: true as const };
 		} catch (e: any) {
 			if (isMissingRow(e)) return { ok: false as const, error: "Semester tidak ditemukan." };
-			console.error("[mutateSemesterServer] Error:", e);
-			return { ok: false as const, error: "Gagal memproses data Semester." };
+			return { ok: false as const, error: pesanGalat("mutateSemesterServer", e, "Gagal memproses data Semester.") };
 		}
 	});
 
@@ -292,8 +290,7 @@ export const mutateMataKuliahServer = createServerFn({ method: "POST" })
 			return { ok: true as const };
 		} catch (e: any) {
 			if (isMissingRow(e)) return { ok: false as const, error: "Mata Kuliah tidak ditemukan." };
-			console.error("[mutateMataKuliahServer] Error:", e);
-			return { ok: false as const, error: "Gagal memproses data Mata Kuliah." };
+			return { ok: false as const, error: pesanGalat("mutateMataKuliahServer", e, "Gagal memproses data Mata Kuliah.") };
 		}
 	});
 
@@ -345,8 +342,7 @@ export const mutatePenawaranMataKuliahServer = createServerFn({ method: "POST" }
 			return { ok: true as const };
 		} catch (error) {
 			if (isMissingRow(error)) return { ok: false as const, error: "Kelas mata kuliah tidak ditemukan." };
-			console.error("[mutatePenawaranMataKuliahServer]", error);
-			return { ok: false as const, error: "Gagal memproses penawaran mata kuliah." };
+			return { ok: false as const, error: pesanGalat("mutatePenawaranMataKuliahServer", error, "Gagal memproses penawaran mata kuliah.") };
 		}
 	});
 
@@ -356,8 +352,8 @@ export const getPenawaranMataKuliahList = createServerFn({ method: "GET" }).hand
 		if (!caller) return { ok: false as const, error: "Forbidden" };
 		const rows = await prisma.penawaranMataKuliah.findMany({ orderBy: { createdAt: "asc" } });
 		return { ok: true as const, items: rows.map((row) => ({ id: row.id, mataKuliahId: row.mataKuliahId, semesterId: row.semesterId ?? undefined, kodeKelas: row.kodeKelas, pengampuIds: JSON.parse(row.pengampuIds || "[]"), pesertaIds: JSON.parse(row.pesertaIds || "[]"), createdAt: Number(row.createdAt) })) };
-	} catch {
-		return { ok: false as const, error: "Gagal memuat penawaran mata kuliah." };
+	} catch (error) {
+		return { ok: false as const, error: pesanGalat("getPenawaranMataKuliahList", error, "Gagal memuat penawaran mata kuliah.") };
 	}
 });
 
@@ -415,7 +411,7 @@ export const mutatePenawaranMembershipServer = createServerFn({ method: "POST" }
 				return { ok: false as const, error: "Data anggota telah berubah. Muat ulang lalu coba lagi." };
 			}
 			return { ok: true as const, penawaran: mapPenawaran(row) };
-		} catch {
-			return { ok: false as const, error: "Gagal memperbarui anggota kelas mata kuliah." };
+		} catch (error) {
+			return { ok: false as const, error: pesanGalat("mutatePenawaranMembershipServer", error, "Gagal memperbarui anggota kelas mata kuliah.") };
 		}
 	});

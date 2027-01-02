@@ -3,6 +3,7 @@ import { useEffect, useState, useMemo, useRef } from "react";
 import { actionLiveSesiServer, getLiveOnlineSesis } from "@/lib/server/sesi/functions";
 import { Activity, AlertTriangle, Users, Timer, CheckCircle2, Search, MonitorPlay, StopCircle, RefreshCcw } from "lucide-react";
 import { labelWaktuKhusus } from "@/lib/cbt/time";
+import { tandaiDataUsang } from "@/lib/cbt/repos";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
@@ -56,6 +57,7 @@ function OnlinePage() {
       });
       if (res.ok) {
         toast.success("Sesi berhasil dihentikan paksa");
+        tandaiDataUsang();
         router.invalidate();
       } else {
         toast.error(res.error ?? "Gagal menghentikan sesi");
@@ -73,6 +75,7 @@ function OnlinePage() {
       });
       if (res.ok) {
         toast.success("Pelanggaran berhasil di-reset");
+        tandaiDataUsang();
         router.invalidate();
       } else {
         toast.error(res.error ?? "Gagal mereset pelanggaran");

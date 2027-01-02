@@ -16,9 +16,11 @@ import type { SesiUjian } from "@/lib/cbt/types";
 import { jadwalPribadi } from "@/lib/cbt/availability";
 import { requireAuditLog, writeAuditLog } from "../db/audit";
 import { deleteSessionsForUser } from "../db/session";
+import { pesanGalat } from "../db/galat";
 import { stringifyJson, toNumber, parseJson } from "../db/json";
 import { setResponseHeader } from "@tanstack/start-server-core";
 import { getClientIp, ipInRanges } from "@/lib/cbt/cidr";
+import { angka, MAKS_KARAKTER_ESAI } from "@/lib/cbt/batas";
 import { gradeAnswers } from "@/lib/cbt/scoring";
 import { validateParticipantAnswers } from "@/lib/cbt/session-answers";
 import { uid } from "@/lib/cbt/storage";
@@ -248,6 +250,18 @@ export const saveParticipantSesiServer = createServerFn({ method: "POST" })
 						include: { jawaban: true },
 					})).map((row) => [row.id, mapSoal(row)] as const),
 		);
+			// Jawaban lama yang sudah melewati batas tetap dapat disimpan selama tidak bertambah panjang.
+			const panjangLama = new Map(
+				parseJson<SesiUjian["jawaban"]>(sesiRow.jawaban, []).map((item) => [item.soalId, item.jawabanEssay?.length ?? 0]),
+			);
+			const kepanjangan = data.jawaban.find((item) =>
+				item.jawabanEssay.length > Math.max(MAKS_KARAKTER_ESAI, panjangLama.get(item.soalId) ?? 0));
+			if (kepanjangan) {
+				return {
+					ok: false as const,
+					error: `Jawaban esai nomor ${soalIds.indexOf(kepanjangan.soalId) + 1} melebihi ${angka(MAKS_KARAKTER_ESAI)} karakter. Pendekkan agar dapat disimpan.`,
+				};
+			}
 			const jawaban = validateParticipantAnswers(soalIds, soalById, data.jawaban);
 			if (!jawaban) {
 				return { ok: false as const, error: "Jawaban ujian tidak valid." };
@@ -283,8 +297,7 @@ export const saveParticipantSesiServer = createServerFn({ method: "POST" })
 
 			return { ok: true as const };
 		} catch (err) {
-			console.error("[saveParticipantSesiServer]", err);
-			return { ok: false as const, error: "Gagal menyimpan jawaban ujian." };
+			return { ok: false as const, error: pesanGalat("saveParticipantSesiServer", err, "Gagal menyimpan jawaban ujian.") };
 		}
 	});
 
@@ -351,8 +364,7 @@ export const reportExamViolation = createServerFn({ method: "POST" })
 			await deleteSessionsForUser(caller.id);
 			return { ok: true as const, locked: true, pelanggaran };
 		} catch (err) {
-			console.error("[reportExamViolation]", err);
-			return { ok: false as const, error: "Gagal mencatat pelanggaran ujian." };
+			return { ok: false as const, error: pesanGalat("reportExamViolation", err, "Gagal mencatat pelanggaran ujian.") };
 		}
 	});
 
@@ -411,7 +423,7 @@ export const mutateSesiServer = createServerFn({ method: "POST" })
 		} catch (err) {
 			return {
 				ok: false as const,
-				error: err instanceof Error ? err.message : String(err),
+				error: pesanGalat("mutateSesiServer", err, "Gagal menghapus sesi."),
 			};
 		}
 	});
@@ -451,8 +463,7 @@ export const deleteAllExamSessionsServer = createServerFn({ method: "POST" })
 			});
 			return { ok: true as const };
 		} catch (err) {
-			console.error("Gagal menghapus seluruh sesi ujian", err);
-			return { ok: false as const, error: "Gagal menghapus sesi ujian." };
+			return { ok: false as const, error: pesanGalat("deleteAllExamSessionsServer", err, "Gagal menghapus sesi ujian.") };
 		}
 	});
 
@@ -491,7 +502,7 @@ export const actionLiveSesiServer = createServerFn({ method: "POST" })
 			}
 			return { ok: true as const };
 		} catch (err) {
-			return { ok: false as const, error: err instanceof Error ? err.message : String(err) };
+			return { ok: false as const, error: pesanGalat("actionLiveSesiServer", err, "Gagal memproses sesi.") };
 		}
 	});
 
@@ -725,7 +736,6 @@ export const createSesiServer = createServerFn({ method: "POST" })
 				if (existing?.status !== "selesai") return { ok: true as const, sesiId: existing!.id };
 				return { ok: false as const, error: "Ujian sudah selesai dikerjakan." };
 			}
-			console.error("[createSesiServer]", err);
-			return { ok: false as const, error: "Gagal membuat sesi ujian." };
+			return { ok: false as const, error: pesanGalat("createSesiServer", err, "Gagal membuat sesi ujian.") };
 		}
 	});

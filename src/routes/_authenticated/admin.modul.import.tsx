@@ -1,10 +1,12 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState, useRef } from "react";
 import * as XLSX from "xlsx";
-import { soalRepo } from "@/lib/cbt/repos";
 import { putFile } from "@/lib/cbt/files";
-import type { Soal } from "@/lib/cbt/types";
+import { angka, fileImporTerlaluBesar, MAKS_SOAL_IMPOR } from "@/lib/cbt/batas";
+import type { BarisImpor } from "@/lib/cbt/impor-soal";
+import { pesanGagal } from "@/lib/cbt/pesan-gagal";
 import { Card, CardContent } from "@/components/ui/card";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -13,17 +15,16 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Upload, Check, Lock, AlertTriangle, Download, Info, ImagePlus, Loader2 } from "lucide-react";
+import { Upload, Lock, Download, Info, ImagePlus, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { useAuthStore } from "@/lib/cbt/auth-store";
-import { isTopikAllowed, visibleModuls, visibleTopiks } from "@/lib/cbt/access";
-import { parseExcelSoalRows } from "@/lib/cbt/excel";
+import { visibleModuls, visibleTopiks } from "@/lib/cbt/access";
+import { bacaLembarSoal, kolomTidakDibaca, parseExcelSoalRows } from "@/lib/cbt/excel";
+import { PratinjauImpor } from "@/components/cbt/PratinjauImpor";
 
 export const Route = createFileRoute("/_authenticated/admin/modul/import")({
   component: ImportPage,
 });
-
-type PreviewRow = { soal: Soal; valid: boolean; error?: string };
 
 function ImportPage() {
   const user = useAuthStore((s) => s.user);
@@ -32,7 +33,8 @@ function ImportPage() {
   const allowedTopiks = visibleTopiks(user);
   const topiks = allowedTopiks.filter((t) => t.modulId === modulId);
   const [topikId, setTopikId] = useState<string>(topiks[0]?.id ?? "");
-  const [preview, setPreview] = useState<PreviewRow[]>([]);
+  const [preview, setPreview] = useState<BarisImpor[]>([]);
+  const [catatan, setCatatan] = useState<string[]>([]);
   const [imageMap, setImageMap] = useState<Record<string, string>>({});
   const [isUploadingImages, setIsUploadingImages] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -146,13 +148,13 @@ function ImportPage() {
         newMap[f.name.toLowerCase()] = `file://${meta.id}`;
         success++;
       } catch (err) {
-        toast.error(`Gagal mengunggah ${f.name}`);
+        toast.error(`Gagal mengunggah ${f.name}: ${pesanGagal(err)}`);
       }
     }
     
     setImageMap(newMap);
     setIsUploadingImages(false);
-    toast.success(`${success} gambar berhasil diunggah. Tulis nama file ${files[0]?.name ?? 'gambar.jpg'}) di kolom 'Gambar' Excel Anda.`);
+    if (success > 0) toast.success(`${success} gambar berhasil diunggah. Tulis nama filenya di kolom Gambar, lalu pilih file Excel.`);
   }
 
   async function loadFile(file: File) {
@@ -162,54 +164,38 @@ function ImportPage() {
       return;
     }
     setPreview([]);
+    setCatatan([]);
+    const terlaluBesar = fileImporTerlaluBesar(file);
+    if (terlaluBesar) {
+      toast.error(terlaluBesar);
+      return;
+    }
     setIsReading(true);
     try {
-      const buf = await file.arrayBuffer();
-      const wb = XLSX.read(buf);
-      const sheet = wb.Sheets[wb.SheetNames[0]];
-      const rows: Record<string, unknown>[] = XLSX.utils.sheet_to_json(sheet, { defval: "" });
+      const { baris, lembar, lembarLain, terpotong } = bacaLembarSoal(await file.arrayBuffer());
 
-      if (rows.length === 0) {
+      if (baris.length === 0) {
         toast.error("File Excel kosong atau tidak terbaca");
         return;
       }
+      if (terpotong) {
+        toast.error(`File ini punya terlalu banyak baris. Sekali impor paling banyak ${angka(MAKS_SOAL_IMPOR)} soal; bagi menjadi beberapa file.`);
+        return;
+      }
 
-      const out: PreviewRow[] = parseExcelSoalRows(rows, topikId, imageMap);
+      const out = parseExcelSoalRows(baris, topikId, imageMap);
+      const kolom = kolomTidakDibaca(baris);
       setPreview(out);
-      if (out.length === 0) toast.error("Tidak ada soal valid yang terdeteksi");
+      setCatatan([
+        ...(kolom.length > 0 ? [`Kolom ini tidak dikenali, jadi isinya tidak ikut diimpor: ${kolom.join(", ")}.`] : []),
+        ...(lembarLain.length > 0 ? [`Hanya lembar "${lembar}" yang dibaca. Lembar lain tidak ikut: ${lembarLain.join(", ")}.`] : []),
+      ]);
+      if (out.length === 0) toast.error("Tidak ada soal yang terbaca. Samakan nama kolomnya dengan template.");
       else toast.success(`${out.length} baris soal berhasil diproses`);
     } catch {
       toast.error("File Excel tidak dapat dibaca. Gunakan template .xlsx atau .xls yang valid.");
     } finally {
       setIsReading(false);
-    }
-  }
-
-  async function commit() {
-    if (isBusy) return;
-    if (!topikId || !isTopikAllowed(user, topikId)) {
-      toast.error("Topik tujuan di luar cakupan Anda");
-      return;
-    }
-    const valid = preview.filter((r) => r.valid);
-    if (valid.length === 0) return;
-
-    setIsSaving(true);
-    try {
-      for (const row of valid) {
-        soalRepo.upsert({ ...row.soal, topikId });
-        const res = await soalRepo.flush();
-        if (!res.ok) {
-          toast.error("Gagal menyimpan soal ke server. Silakan coba lagi.");
-          return;
-        }
-        setPreview((current) => current.filter((item) => item.soal.id !== row.soal.id));
-      }
-      toast.success(`${valid.length} soal berhasil disimpan ke bank soal`);
-    } catch {
-      toast.error("Terjadi kesalahan saat menyimpan soal.");
-    } finally {
-      setIsSaving(false);
     }
   }
 
@@ -348,74 +334,22 @@ function ImportPage() {
         </div>
       </div>
 
-      {/* Preview Section */}
-      {preview.length > 0 && (
-        <Card className="border-border overflow-hidden">
-          <CardContent className="p-0">
-            <div className="flex items-center justify-between border-b border-border p-4 bg-muted/50">
-              <div className="text-sm font-medium text-foreground">
-                Preview: <strong>{preview.length}</strong> baris ·{" "}
-                <span className="text-primary font-semibold">{preview.filter((r) => r.valid).length} valid</span> ·{" "}
-                <span className="text-destructive font-semibold">{preview.filter((r) => !r.valid).length} error</span>
-              </div>
-              <Button
-                size="sm"
-                onClick={commit}
-                disabled={!preview.some((r) => r.valid) || isBusy}
-                className="font-semibold bg-foreground hover:bg-foreground/85 text-background"
-              >
-                {isSaving ? (
-                  <>
-                    <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
-                    Menyimpan...
-                  </>
-                ) : (
-                  <>
-                    <Check className="mr-1.5 h-4 w-4" />
-                    Simpan Soal Valid ({preview.filter((r) => r.valid).length})
-                  </>
-                )}
-              </Button>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-label">
-                <thead className="border-b border-border bg-muted/50 text-left font-semibold text-muted-foreground">
-                  <tr>
-                    <th className="p-3 w-12 text-center">#</th>
-                    <th className="p-3">Pertanyaan</th>
-                    <th className="p-3 w-28">Tipe</th>
-                    <th className="p-3 w-24">Kesulitan</th>
-                    <th className="p-3 w-28">Opsi/Kunci</th>
-                    <th className="p-3 w-40">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {preview.map((r, i) => (
-                    <tr key={i} className="hover:bg-accent transition-colors">
-                      <td className="p-3 text-center font-mono font-medium text-muted-foreground">{i + 1}</td>
-                      <td className="p-3 max-w-md font-medium text-foreground truncate">{r.soal?.detail ?? "-"}</td>
-                      <td className="p-3 font-semibold text-muted-foreground">{r.soal?.tipe ?? "-"}</td>
-                      <td className="p-3 capitalize">{r.soal?.kesulitan ?? "-"}</td>
-                      <td className="p-3 font-mono">{r.soal?.jawaban?.length ?? 0} opsi</td>
-                      <td className="p-3">
-                        {r.valid ? (
-                          <span className="inline-flex items-center gap-1 text-primary font-semibold">
-                            <Check className="h-3.5 w-3.5" /> Ready
-                          </span>
-                        ) : (
-                          <span className="text-destructive font-medium">
-                            ✗ {r.error}
-                          </span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </CardContent>
-        </Card>
+      {catatan.length > 0 && (
+        <Alert>
+          <Info className="h-4 w-4" />
+          <AlertDescription>{catatan.map((item) => <p key={item}>{item}</p>)}</AlertDescription>
+        </Alert>
       )}
+
+      <PratinjauImpor
+        baris={preview}
+        onBaris={setPreview}
+        topikId={topikId}
+        sebutan="Baris"
+        sibuk={isBusy}
+        menyimpan={isSaving}
+        onMenyimpan={setIsSaving}
+      />
     </div>
   );
 }

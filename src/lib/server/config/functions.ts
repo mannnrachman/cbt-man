@@ -4,6 +4,7 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "../db/prisma";
 import { requireCaller } from "../db/auth";
 import { writeAuditLog } from "../db/audit";
+import { pesanGalat } from "../db/galat";
 import { stringifyJson } from "../db/json";
 import { buildConfig, parseRoleAccess, type UserRow } from "../repos/mappers";
 import { NAV_KEYS, type NavKey } from "@/lib/cbt/types";
@@ -68,8 +69,7 @@ export const saveSettingsServer = createServerFn({ method: "POST" })
 			});
 			return { ok: true as const };
 		} catch (error) {
-			console.error("Failed to save settings", error);
-			return { ok: false as const, error: "Pengaturan gagal disimpan." };
+			return { ok: false as const, error: pesanGalat("saveSettingsServer", error, "Pengaturan gagal disimpan.") };
 		}
 	});
 
@@ -104,7 +104,6 @@ export const setRoleAccessServer = createServerFn({ method: "POST" })
 			});
 			return { ok: true as const, roleAccess };
 		} catch (error) {
-			console.error("Failed to save role access", error);
-			return { ok: false as const, error: "Hak akses role gagal disimpan." };
+			return { ok: false as const, error: pesanGalat("setRoleAccessServer", error, "Hak akses role gagal disimpan.") };
 		}
 	});

@@ -15,6 +15,7 @@ import { getExamAudienceMode } from "@/lib/cbt/exam-audience";
 import type { Ujian, TokenUjian } from "@/lib/cbt/types";
 import { isExamManagerRole, isOperatorRole } from "@/lib/cbt/roles";
 import { requireAuditLog, writeAuditLog } from "../db/audit";
+import { DataError, pesanGalat } from "../db/galat";
 import { Prisma } from "@prisma/client";
 import { stringifyJson, toBigInt, toNumber, parseJson } from "../db/json";
 import { mapToken, mapUjian, mapWaktuKhusus } from "../repos/mappers";
@@ -30,7 +31,7 @@ import { getClientIp, ipInRanges } from "@/lib/cbt/cidr";
 
 async function validateExamAudience(item: Pick<Ujian, "groupIds">, db: any = prisma) {
   if (!Array.isArray(item.groupIds) || item.groupIds.some((id) => typeof id !== "string")) {
-    throw new Error("Pilihan unit peserta tidak valid.");
+    throw new DataError("Pilihan unit peserta tidak valid.");
   }
   if (item.groupIds.length === 0) return;
   const ids = [...new Set(item.groupIds)];
@@ -39,7 +40,7 @@ async function validateExamAudience(item: Pick<Ujian, "groupIds">, db: any = pri
     select: { id: true, tipe: true },
   });
   if (units.length !== ids.length || !getExamAudienceMode(units)) {
-    throw new Error("Pilih akses peserta per kelas atau per jurusan/prodi. Jenis unit tidak boleh dicampur.");
+    throw new DataError("Pilih akses peserta per kelas atau per jurusan/prodi. Jenis unit tidak boleh dicampur.");
   }
 }
 
@@ -103,15 +104,15 @@ async function audit(caller: any, entity: string, action: string, payload: any) 
 }
 
 function validateUjianForSave(item: Ujian) {
-	if (!item.nama.trim()) throw new Error("Nama paket ujian wajib diisi.");
+	if (!item.nama.trim()) throw new DataError("Nama paket ujian wajib diisi.");
 	if (!Number.isInteger(item.durasiMenit) || item.durasiMenit < 1) {
-		throw new Error("Durasi paket ujian harus minimal 1 menit.");
+		throw new DataError("Durasi paket ujian harus minimal 1 menit.");
 	}
 	if (item.beginAt !== undefined && item.endAt !== undefined && item.endAt <= item.beginAt) {
-		throw new Error("Waktu selesai harus setelah waktu mulai.");
+		throw new DataError("Waktu selesai harus setelah waktu mulai.");
 	}
 	if (item.topicSets.some((set) => !Number.isInteger(set.jumlah) || set.jumlah < 1)) {
-		throw new Error("Jumlah soal pada setiap sumber harus minimal 1.");
+		throw new DataError("Jumlah soal pada setiap sumber harus minimal 1.");
 	}
 }
 
@@ -155,30 +156,30 @@ export const mutateUjianServer = createServerFn({ method: "POST" })
 			await prisma.$transaction(async (tx) => {
 				if (action === "publish") {
 					const row = await tx.ujian.findUnique({ where: { id: String(payload.id) } });
-					if (!row) throw new Error("Ujian tidak ditemukan.");
-					if (row.status !== "draft") throw new Error("Paket ujian sudah dipublikasikan.");
+					if (!row) throw new DataError("Ujian tidak ditemukan.");
+					if (row.status !== "draft") throw new DataError("Paket ujian sudah dipublikasikan.");
 					if (await tx.sesiUjian.count({ where: { ujianId: row.id } }) > 0) {
-						throw new Error("Paket tidak dapat dipublikasikan karena sudah memiliki sesi peserta.");
+						throw new DataError("Paket tidak dapat dipublikasikan karena sudah memiliki sesi peserta.");
 					}
 					const error = await getPublishError(mapUjian(row), tx);
-					if (error) throw new Error(error);
+					if (error) throw new DataError(error);
 					const updated = await tx.ujian.updateMany({ where: { id: row.id, status: "draft" }, data: { status: "published" } });
-					if (updated.count !== 1) throw new Error("Paket ujian sudah dipublikasikan.");
+					if (updated.count !== 1) throw new DataError("Paket ujian sudah dipublikasikan.");
 				} else if (action === "remove") {
 					// Deleting an exam cascades to its sessions, so the results must be gone first.
 					const deleted = await tx.ujian.deleteMany({ where: { id: payload.id, sesi: { none: {} } } });
 					if (deleted.count !== 1) {
 						const jumlah = await tx.sesiUjian.count({ where: { ujianId: payload.id } });
-						if (jumlah === 0) throw new Error("Ujian tidak ditemukan.");
+						if (jumlah === 0) throw new DataError("Ujian tidak ditemukan.");
 						const berjalan = await tx.sesiUjian.count({ where: { ujianId: payload.id, status: "sedang" } });
-						throw new Error(
+						throw new DataError(
 							`Ujian ini memiliki ${jumlah} hasil peserta${berjalan ? ` (${berjalan} masih sedang dikerjakan)` : ""}, ` +
 							"jadi tidak dapat dihapus. Simpan ujian ini sebagai arsip nilai.",
 						);
 					}
 				} else if (action === "bulkSet") {
 					if (await tx.sesiUjian.count() > 0) {
-						throw new Error("Daftar ujian tidak dapat diganti karena masih ada hasil peserta.");
+						throw new DataError("Daftar ujian tidak dapat diganti karena masih ada hasil peserta.");
 					}
 					for (const item of payload as Ujian[]) {
 						await validateExamAudience(item, tx);
@@ -210,14 +211,14 @@ export const mutateUjianServer = createServerFn({ method: "POST" })
 							poinKosong: true,
 						},
 					});
-					if (existing?.status === "published") throw new Error("Paket published tidak dapat diubah melalui editor.");
+					if (existing?.status === "published") throw new DataError("Paket published tidak dapat diubah melalui editor.");
 					if (existing && await tx.sesiUjian.count({ where: { ujianId: item.id } }) > 0) {
-						throw new Error("Paket tidak dapat diubah karena sudah memiliki sesi peserta.");
+						throw new DataError("Paket tidak dapat diubah karena sudah memiliki sesi peserta.");
 					}
 					const writeData = ujianColumns(item);
 					if (existing) {
 						const updated = await tx.ujian.updateMany({ where: { id: item.id, status: "draft" }, data: writeData });
-						if (updated.count !== 1) throw new Error("Paket ujian sudah dipublikasikan atau tidak ditemukan.");
+						if (updated.count !== 1) throw new DataError("Paket ujian sudah dipublikasikan atau tidak ditemukan.");
 					} else {
 						await tx.ujian.create({
 							data: {
@@ -235,7 +236,7 @@ export const mutateUjianServer = createServerFn({ method: "POST" })
 		} catch (err) {
 			return {
 				ok: false as const,
-				error: err instanceof Error ? err.message : String(err),
+				error: pesanGalat("mutateUjianServer", err, "Gagal menyimpan paket ujian."),
 			};
 		}
 	});
@@ -320,8 +321,7 @@ export const extendJadwalUjianServer = createServerFn({ method: "POST" })
 			return { ok: true as const };
 		} catch (err) {
 			if (err instanceof ExamScheduleValidationError) return { ok: false as const, error: err.message };
-			console.error("Gagal memperpanjang jadwal ujian", err);
-			return { ok: false as const, error: "Gagal memperpanjang jadwal ujian. Muat ulang lalu coba lagi." };
+			return { ok: false as const, error: pesanGalat("extendJadwalUjianServer", err, "Gagal memperpanjang jadwal ujian. Muat ulang lalu coba lagi.") };
 		}
 	});
 
@@ -404,13 +404,13 @@ export const mutateTokenServer = createServerFn({ method: "POST" })
 		} catch (err) {
 			return {
 				ok: false as const,
-				error: err instanceof Error ? err.message : String(err),
+				error: pesanGalat("mutateTokenServer", err, "Gagal menyimpan token."),
 			};
 		}
 	});
 
 const TOKEN_CHARSET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; 
-const DEFAULT_TOKEN_LENGTH = 12;
+const DEFAULT_TOKEN_LENGTH = 6;
 const MAX_TOKEN_COLLISION_RETRIES = 5;
 
 function generateTokenCode(length: number = DEFAULT_TOKEN_LENGTH): string {
@@ -573,7 +573,7 @@ export const deleteExamTokenServer = createServerFn({ method: "POST" })
 			await prisma.tokenUjian.delete({ where: { id: data.id } });
 			return { ok: true as const };
 		} catch (err) {
-			return { ok: false as const, error: err instanceof Error ? err.message : String(err) };
+			return { ok: false as const, error: pesanGalat("deleteExamTokenServer", err, "Gagal menghapus token.") };
 		}
 	});
 

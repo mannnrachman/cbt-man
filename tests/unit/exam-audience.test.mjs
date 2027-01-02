@@ -6,10 +6,11 @@ import { getExamAudienceMode } from "../../src/lib/cbt/exam-audience.ts";
 import { isExamManagerRole } from "../../src/lib/cbt/roles.ts";
 import { load } from "../helpers/security-runtime.mjs";
 
+const { DataError, pesanGalat } = load("src/lib/server/db/galat.ts", {}, { console: { error() {} } });
 const source = readFileSync(new URL("../../src/lib/server/ujian/functions.ts", import.meta.url), "utf8");
 const body = source.slice(source.indexOf("async function validateExamAudience("), source.indexOf("async function getPublishError("));
 const compiled = ts.transpile(body, { target: ts.ScriptTarget.ES2022 });
-const validate = new Function("getExamAudienceMode", "prisma", `${compiled}; return validateExamAudience;`)(getExamAudienceMode, {});
+const validate = new Function("getExamAudienceMode", "prisma", "DataError", `${compiled}; return validateExamAudience;`)(getExamAudienceMode, {}, DataError);
 const unit = (id, tipe) => ({ id, tipe });
 const db = (units) => ({ unitAkademik: { findMany: async ({ where }) => units.filter((u) => where.id.in.includes(u.id)) } });
 
@@ -63,14 +64,14 @@ const mutationCompiled = ts.transpile(mutationSource.replace("export const", "co
 const { parsePayload, ujianColumns, ujianWriteSchema } = load("src/lib/server/repos/write-schemas.ts");
 const createMutation = (prisma, role = "super_admin") => new Function(
   "createServerFn", "z", "prisma", "seedIfNeeded", "requireCaller", "audit", "validateExamAudience", "toBigInt", "stringifyJson", "operatorHasNav", "isExamManagerRole",
-  "parsePayload", "ujianColumns", "ujianWriteSchema",
+  "parsePayload", "ujianColumns", "ujianWriteSchema", "DataError", "pesanGalat",
   `${mutationCompiled}; return mutateUjianServer;`,
 )(
   () => ({ validator() { return this; }, handler(fn) { return fn; } }),
   { object: () => ({}), enum: () => ({}), any: () => ({}) },
   prisma, async () => {}, async () => ({ id: "admin", role }), async () => {}, validate,
   (value) => value === undefined ? null : BigInt(value), JSON.stringify, async () => true, isExamManagerRole,
-  parsePayload, ujianColumns, ujianWriteSchema,
+  parsePayload, ujianColumns, ujianWriteSchema, DataError, pesanGalat,
 );
 
 function bulkDatabase(units, failCreate = false) {

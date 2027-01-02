@@ -6,7 +6,7 @@ import { isOperatorRole } from "@/lib/cbt/roles";
 import { esaiSesi, hitungEsaiBelumDinilai } from "@/lib/cbt/scoring";
 import type { NavKey, SesiAnalisis, SesiDetail, SesiUjian, Soal } from "@/lib/cbt/types";
 import {
-	OPERATOR_SESSION_KEYS,
+	LEMBAR_JAWABAN_KEYS,
 	operatorCanTouchTopikId,
 	operatorCanTouchUjian,
 	operatorHasAnyNav,
@@ -67,7 +67,7 @@ export const getSoalTopikServer = createServerFn({ method: "GET" })
 export const getSesiDetailServer = createServerFn({ method: "GET" })
 	.validator(z.object({ sesiId: z.string().min(1) }).strict())
 	.handler(async ({ data }): Promise<{ ok: true; sesi: SesiDetail } | Ditolak> => {
-		const caller = await stafDenganMenu(OPERATOR_SESSION_KEYS);
+		const caller = await stafDenganMenu(LEMBAR_JAWABAN_KEYS);
 		const row = caller && (await prisma.sesiUjian.findUnique({ where: { id: data.sesiId } }));
 		// Sesi yang tidak ada dan yang di luar cakupan dijawab sama.
 		if (!row || !(await bolehLihatUjian(caller, row.ujianId))) {
@@ -94,7 +94,7 @@ type BagianAnalisis = {
 export const getSesiAnalisisServer = createServerFn({ method: "GET" })
 	.validator(z.object({ ujianId: z.string().min(1), setelah: z.string().optional() }).strict())
 	.handler(async ({ data }): Promise<BagianAnalisis | Ditolak> => {
-		const caller = await stafDenganMenu(OPERATOR_SESSION_KEYS);
+		const caller = await stafDenganMenu(["laporan"]);
 		if (!caller || !(await bolehLihatUjian(caller, data.ujianId))) {
 			return ditolak("Anda tidak memiliki akses ke hasil ujian ini.");
 		}

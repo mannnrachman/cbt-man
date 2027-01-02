@@ -402,14 +402,14 @@ const articlesMap: Record<string, DocArticle> = {
         <section id="format-excel" data-heading="format-excel" className="space-y-3">
           <h2 className="text-lg font-semibold text-foreground tracking-tight">Impor Berkas Excel (.xlsx)</h2>
           <p className="text-sm text-muted-foreground leading-relaxed">
-            Gunakan template resmi dari menu Bank Soal. Pastikan nama kolom sesuai: <Strong>Nomor, Pertanyaan, Pilihan A–E, Kunci, Bobot</Strong>.
+            Gunakan template resmi dari menu Bank Soal. Nama kolomnya: <Strong>No, Tipe Soal, Soal, Gambar, Opsi A sampai Opsi E, Kunci Jawaban, Tingkat Kesulitan, Pembahasan</Strong>. Baris yang bermasalah ditampilkan beserta nomornya. Perbaiki di file yang sama lalu pilih lagi; soal yang sudah tersimpan tidak masuk dua kali.
           </p>
         </section>
 
         <section id="format-word" data-heading="format-word" className="space-y-3">
           <h2 className="text-lg font-semibold text-foreground tracking-tight">Impor Berkas Word (.docx)</h2>
           <p className="text-sm text-muted-foreground leading-relaxed">
-            Gunakan penomoran standar angka (1., 2.) dan pilihan (A., B., C.). Kunci jawaban dapat ditandai dengan cetak tebal (*bold*).
+            Gunakan penomoran standar angka (1., 2.) dan pilihan (A., B., C.). Tulis kuncinya pada baris tersendiri, misalnya <Strong>Jawaban: B</Strong>. Ketik sendiri nomor dan hurufnya, karena penomoran otomatis, gambar, tabel, dan rumus Word tidak terbaca.
           </p>
         </section>
       </div>
@@ -482,7 +482,7 @@ const articlesMap: Record<string, DocArticle> = {
           
           <div className="space-y-3">
             <FaqAccordion q="Peserta tidak bisa masuk menggunakan Token">
-              Pastikan token diketik persis sesuai huruf besar/kecil. Periksa juga apakah waktu ujian (`beginAt` & `endAt`) sedang aktif di server.
+              Pastikan token diketik sama dengan yang dibagikan pengawas, termasuk tanda hubung. Huruf besar dan kecil dianggap sama. Periksa juga apakah waktu ujian (`beginAt` & `endAt`) sedang aktif di server.
             </FaqAccordion>
 
             <FaqAccordion q="Jawaban peserta tidak muncul di Evaluasi">

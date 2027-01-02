@@ -1,10 +1,11 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { prisma } from "@/lib/server/db/prisma";
+import { DataError } from "@/lib/server/db/galat";
 import { parseJson } from "@/lib/server/db/json";
 import { participantSessionQuestions } from "@/lib/cbt/session-answers";
 import { canRevealResult, canRevealScore } from "@/lib/cbt/state-machines";
 import { requestedUjianScopeAllowed, resolveOperatorScopes } from "@/lib/cbt/ujian-scope";
-import { isOperatorRole } from "@/lib/cbt/roles";
+import { isOperatorRole, OPERATOR_SESSION_KEYS } from "@/lib/cbt/roles";
 import { findReleasedExamIds } from "./result-release";
 import { hitungEsaiBelumDinilai, hitungJawabanBenar } from "@/lib/cbt/scoring";
 import type { SesiRingkas, TokenUjian } from "@/lib/cbt/types";
@@ -142,7 +143,11 @@ export async function operatorSnapshot(rows: StaffRows, caller: UserRow): Promis
 		});
 	});
 	const ujianIds = ujianPenuh.map((item) => item.id);
-	const { token, sesi } = await loadIsiUjian(ujianIds);
+	const isi = await loadIsiUjian(ujianIds);
+	const config = buildConfig(rows.config);
+	// Tanpa satu pun menu yang menampilkan nilai, nilainya tidak ikut dikirim.
+	const lihatNilai = OPERATOR_SESSION_KEYS.some((key) => config.roleAccess[caller.role]?.includes(key));
+	const sesi = lihatNilai ? isi.sesi : isi.sesi.map((item) => ({ ...item, skorTotal: undefined, maxSkor: undefined }));
 	const visibleUnitIds = new Set(
 
 		ujianPenuh.flatMap((item) => parseJson<string[]>(item.groupIds, [])),
@@ -175,10 +180,10 @@ export async function operatorSnapshot(rows: StaffRows, caller: UserRow): Promis
 		topik,
 		soal: soal.map(mapSoalRingkas),
 		ujian: ujian.map(mapUjian),
-		token,
+		token: isi.token,
 		sesi,
 		waktuKhusus: rows.waktuKhusus.filter((item) => ujianIds.includes(item.ujianId)).map(mapWaktuKhusus),
-		config: buildConfig(rows.config),
+		config,
 	};
 }
 
@@ -327,5 +332,5 @@ export async function buildSnapshotForUser(caller: UserRow): Promise<Snapshot | 
 	const rows = await loadSnapshotRows();
 	if (caller.role === "super_admin") return adminSnapshot(rows, await loadIsiUjian());
 	if (isOperatorRole(caller.role)) return operatorSnapshot(rows, caller);
-	throw new Error("Forbidden");
+	throw new DataError("Forbidden");
 }

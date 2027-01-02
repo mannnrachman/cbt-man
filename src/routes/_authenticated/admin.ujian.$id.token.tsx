@@ -1,9 +1,10 @@
 import { createFileRoute, Link, useParams } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { ujianRepo, tokenRepo, usersRepo } from "@/lib/cbt/repos";
+import { ujianRepo, tokenRepo, usersRepo, useDataPanel } from "@/lib/cbt/repos";
+import { pesanGagal } from "@/lib/cbt/pesan-gagal";
 import { formatWaktu, fromDateTimeLocal, ZONA } from "@/lib/cbt/time";
 import { fetchUjianByIdServer, generateExamTokensServer, deleteExamTokenServer } from "@/lib/server/ujian/functions";
-import type { TokenUjian, Ujian } from "@/lib/cbt/types";
+import type { Ujian } from "@/lib/cbt/types";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -29,8 +30,6 @@ function TokenPage() {
   const [ujian, setUjian] = useState<Ujian | null>(
     initialUjian && initialAllowed ? initialUjian : null,
   );
-  const [tokens, setTokens] = useState<TokenUjian[]>([]);
-  const [users, setUsers] = useState(usersRepo.all());
   const [loadingRemote, setLoadingRemote] = useState(initialUjian === undefined);
   const [denied, setDenied] = useState(initialUjian !== undefined && initialAllowed === false);
 
@@ -40,11 +39,9 @@ function TokenPage() {
   const [applyToAll, setApplyToAll] = useState(false);
   const [generating, setGenerating] = useState(false);
 
-  useEffect(() => {
-    if (ujian === null || denied) return;
-    setTokens(tokenRepo.all().filter((t) => t.ujianId === id));
-    setUsers(usersRepo.all());
-  }, [id, ujian, denied]);
+  useDataPanel();
+  const tokens = ujian === null || denied ? [] : tokenRepo.all().filter((t) => t.ujianId === id);
+  const users = usersRepo.all();
 
   useEffect(() => {
     if (initialUjian !== undefined) return;
@@ -72,10 +69,6 @@ function TokenPage() {
       cancelled = true;
     };
   }, [id, initialUjian, user]);
-
-  function refresh() {
-    setTokens(tokenRepo.all().filter((t) => t.ujianId === id));
-  }
 
   async function generate() {
     if (generating) return;
@@ -109,10 +102,8 @@ function TokenPage() {
       await tokenRepo.flush();
       toast.success(`${result.tokens.length} token berhasil disimpan`);
       setCustomKode("");
-      refresh();
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      toast.error(`Gagal membuat ${message}`);
+      toast.error(`Token belum dibuat. ${pesanGagal(err)}`);
     } finally {
       setGenerating(false);
     }
@@ -127,7 +118,6 @@ function TokenPage() {
         return;
       }
       tokenRepo.forget(tokenId);
-      refresh();
       toast.success("Token dihapus");
     } catch {
       toast.error("Gagal menghapus token");

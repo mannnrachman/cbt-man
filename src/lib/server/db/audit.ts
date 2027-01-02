@@ -36,8 +36,8 @@ export async function writeAuditLog(entry: AuditLogEntry, db: Pick<typeof prisma
 }
 
 /** Persist an audit precondition or stop the protected mutation. */
-export async function requireAuditLog(entry: AuditLogEntry): Promise<void> {
-	const result = await writeAuditLog(entry);
+export async function requireAuditLog(entry: AuditLogEntry, db: Pick<typeof prisma, "auditLog"> = prisma): Promise<void> {
+	const result = await writeAuditLog(entry, db);
 	if (!result.ok) throw new Error(result.error);
 }
 

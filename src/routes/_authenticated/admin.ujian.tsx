@@ -6,18 +6,22 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import { useState } from "react";
-import { ujianRepo, sesiRepo, mataKuliahRepo, penawaranRepo } from "@/lib/cbt/repos";
+import { ujianRepo, sesiRepo, mataKuliahRepo, penawaranRepo, configRepo, useDataPanel } from "@/lib/cbt/repos";
 import { useAuthStore } from "@/lib/cbt/auth-store";
 import { uid } from "@/lib/cbt/storage";
 import type { Ujian } from "@/lib/cbt/types";
 import { Plus, Search } from "lucide-react";
 import { toast } from "sonner";
-import { visibleUjians } from "@/lib/cbt/access";
+import { isUnrestricted, visibleUjians } from "@/lib/cbt/access";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 import { AdminPage, AdminPageHeader } from "@/components/cbt/AdminPage";
+import { canAccessAdminPath } from "./admin";
 
 export const Route = createFileRoute("/_authenticated/admin/ujian")({
 	component: UjianRoute,
@@ -35,14 +39,35 @@ function UjianRoute() {
 function UjianList() {
   const user = useAuthStore((s) => s.user)!;
   const navigate = useNavigate();
-  const [list, setList] = useState<Ujian[]>(visibleUjians(user));
+  useDataPanel();
+  const list = visibleUjians(user);
+  const bolehHasil = canAccessAdminPath(user, "/admin/analitik", configRepo.get());
   const [activeTab, setActiveTab] = useState<"semua" | "persiapan" | "berlangsung" | "selesai">("semua");
   const [search, setSearch] = useState("");
   const [isAdding, setIsAdding] = useState(false);
+  const [pilihMataKuliah, setPilihMataKuliah] = useState(false);
+  const [mataKuliahBaru, setMataKuliahBaru] = useState("");
 
-  async function add() {
+  // Staf selain Super Admin hanya boleh membuat ujian pada mata kuliahnya, jadi mata kuliahnya ditentukan lebih dulu.
+  const mataKuliahSaya = mataKuliahRepo.all().filter((mk) => user.mataKuliahIds.includes(mk.id));
+
+  function mulaiTambah() {
+    if (isUnrestricted(user)) return void add();
+    if (mataKuliahSaya.length === 0) {
+      toast.error("Anda belum memiliki mata kuliah. Minta Super Admin menambahkannya.");
+    } else if (mataKuliahSaya.length === 1) void add(mataKuliahSaya[0].id);
+    else {
+      setMataKuliahBaru("");
+      setPilihMataKuliah(true);
+    }
+  }
+
+  async function add(mataKuliahId?: string) {
     if (isAdding) return;
     setIsAdding(true);
+    const kelas = mataKuliahId
+      ? penawaranRepo.all().filter((item) => item.mataKuliahId === mataKuliahId)
+      : [];
     const u: Ujian = {
       id: uid("ex_"),
       nama: "Ujian Baru",
@@ -66,6 +91,8 @@ function UjianList() {
       allowNilaiNormal: false,
       createdBy: user.id,
       createdAt: Date.now(),
+      mataKuliahId,
+      ...(kelas.length === 1 && { penawaranId: kelas[0].id, semesterId: kelas[0].semesterId }),
     };
     ujianRepo.upsert(u);
     const result = await ujianRepo.flush();
@@ -135,7 +162,7 @@ function UjianList() {
               </Link>
             </Button>
           )}
-          {type === "selesai" && (
+          {type === "selesai" && bolehHasil && (
             <Button asChild size="sm" variant="outline">
               <Link to="/admin/analitik/$id" params={{ id: u.id }}>
                 Analitik
@@ -171,7 +198,7 @@ function UjianList() {
         title="Manajemen Paket Ujian"
         description="Kelola pembuatan ujian, soal, dan akses peserta."
         action={
-          <Button onClick={add} disabled={isAdding}>
+          <Button onClick={mulaiTambah} disabled={isAdding}>
             <Plus className="h-4 w-4" /> Paket baru
           </Button>
         }
@@ -236,6 +263,27 @@ function UjianList() {
           </div>
         )}
       </div>
+      <Dialog open={pilihMataKuliah} onOpenChange={setPilihMataKuliah}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Ujian untuk mata kuliah apa?</DialogTitle>
+            <DialogDescription>Masih dapat diganti di editor sebelum ujian diterbitkan.</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2">
+            <Label htmlFor="ujian-mata-kuliah">Mata kuliah</Label>
+            <Select value={mataKuliahBaru} onValueChange={setMataKuliahBaru}>
+              <SelectTrigger id="ujian-mata-kuliah"><SelectValue placeholder="Pilih mata kuliah" /></SelectTrigger>
+              <SelectContent>
+                {mataKuliahSaya.map((mk) => <SelectItem key={mk.id} value={mk.id}>{mk.nama}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setPilihMataKuliah(false)}>Batal</Button>
+            <Button disabled={!mataKuliahBaru || isAdding} onClick={() => void add(mataKuliahBaru)}>Buat ujian</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </AdminPage>
   );
 }

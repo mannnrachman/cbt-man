@@ -4,6 +4,7 @@ import { prisma } from "../db/prisma";
 import { operatorCanTouchUjian, operatorHasNav, pesertaCanTouchUjian, requireCaller } from "../db/auth";
 import { writeAuditLog } from "../db/audit";
 import { uid } from "../db/id.server";
+import { pesanGalat } from "../db/galat";
 import { toNumber } from "../db/json";
 import type { UserRow } from "../repos/mappers";
 import { peringatanHasilTerbuka } from "../repos/result-release";
@@ -32,8 +33,7 @@ async function pengelolaUjian(ujianId: string): Promise<UserRow | null> {
 
 function gagal(err: unknown, label: string) {
 	if (err instanceof WaktuError) return { ok: false as const, error: err.message };
-	console.error(`[${label}]`, err);
-	return { ok: false as const, error: "Waktu ujian belum tersimpan. Muat ulang lalu coba lagi." };
+	return { ok: false as const, error: pesanGalat(label, err, "Waktu ujian belum tersimpan. Muat ulang lalu coba lagi.") };
 }
 
 /** Jadwal paket terbit dapat diatur ulang selama belum mulai; sesudahnya waktu hanya dapat ditambah. */

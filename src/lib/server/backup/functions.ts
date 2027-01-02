@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { prisma } from "../db/prisma";
+import { DataError } from "../db/galat";
 import { requireAdminResult, requireCaller } from "../db/auth";
 import { writeAuditLog } from "../db/audit";
 import { stringifyJson } from "../db/json";
@@ -15,7 +16,7 @@ import { deleteExamData } from "./archive";
 
 export const exportTokenClaimsServer = createServerFn({ method: "GET" }).handler(async () => {
 	const auth = await requireAdminResult();
-	if (!auth.ok) throw new Error(auth.error);
+	if (!auth.ok) throw new DataError(auth.error);
 	return prisma.tokenClaim.findMany({
 		select: { id: true, ujianId: true, pesertaId: true, kode: true, claimedAt: true },
 	});
@@ -48,7 +49,7 @@ export const resetAllDataServer = createServerFn({ method: "POST" }).handler(
 						where: { id: caller.id, role: "super_admin", aktif: true },
 						data: { unitId: null, allowedTopikIds: "[]", mataKuliahIds: "[]" },
 					});
-					if (kept.count !== 1) throw new Error("Akun Super Admin yang menjalankan reset tidak lagi aktif");
+					if (kept.count !== 1) throw new DataError("Akun Super Admin yang menjalankan reset tidak lagi aktif");
 					await tx.unitAkademik.deleteMany();
 					await tx.appConfig.deleteMany();
 					// Seed tidak berjalan lagi karena masih ada pengguna, jadi pengaturan bawaan dibuat di sini.

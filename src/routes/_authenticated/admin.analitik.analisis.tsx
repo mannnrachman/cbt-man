@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
-import { ujianRepo, soalUntukSesi, mataKuliahRepo, semesterRepo, usersRepo } from "@/lib/cbt/repos";
+import { ujianRepo, soalUntukSesi, mataKuliahRepo, semesterRepo, usersRepo, configRepo, useDataPanel } from "@/lib/cbt/repos";
 
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -13,23 +13,29 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Download, Target, PercentSquare, AlertCircle } from "lucide-react";
-import { analisisButir, labelKesukaran, labelDiskriminasi } from "@/lib/cbt/analisis";
+import { analisisButir, barisButir, labelKesukaran, labelDiskriminasi, teksPersen } from "@/lib/cbt/analisis";
 import { muatSesiAnalisis, useDetail } from "@/lib/cbt/detail";
 import { MuatData } from "@/components/cbt/MuatData";
 import { exportSheet, stripHtml } from "@/lib/cbt/excel";
 import { RichView } from "@/components/cbt/RichEditor";
+import { useAuthStore } from "@/lib/cbt/auth-store";
+import { canAccessAdminPath } from "./admin";
 
 export const Route = createFileRoute("/_authenticated/admin/analitik/analisis")({
   component: AnalisisPage,
 });
 
 function AnalisisPage() {
+  useDataPanel();
   const ujians = ujianRepo.all();
+  const user = useAuthStore((s) => s.user);
+  const bolehHasil = !!user && canAccessAdminPath(user, "/admin/analitik", configRepo.get());
   const [ujianId, setUjianId] = useState(ujians[0]?.id ?? "");
+  const poinMaks = ujians.find((u) => u.id === ujianId)?.poinBenar ?? 0;
 
   const query = useDetail(["analisis", ujianId], async () => {
     const sesis = ujianId ? await muatSesiAnalisis(ujianId) : [];
-    return { sesis, stats: analisisButir(sesis, soalUntukSesi) };
+    return { sesis, stats: analisisButir(sesis, soalUntukSesi, poinMaks) };
   });
 
   function exportExcel() {
@@ -63,10 +69,10 @@ function AnalisisPage() {
           stripHtml(soal.detail ?? "-").slice(0, 200),
           soal.tipe ?? "-",
           s.jumlahMengerjakan,
-          s.jumlahBenar,
-          Math.round(s.tingkatKesukaran * 1000) / 10 + "%",
+          soal.tipe === "essay" ? `${s.jumlahDinilai} dinilai` : s.jumlahBenar,
+          teksPersen(s.tingkatKesukaran),
           labelKesukaran(s.tingkatKesukaran),
-          Math.round(s.indeksDiskriminasi * 100) / 100,
+          s.indeksDiskriminasi === null ? "-" : Math.round(s.indeksDiskriminasi * 100) / 100,
           labelDiskriminasi(s.indeksDiskriminasi),
         ];
       }),
@@ -76,11 +82,7 @@ function AnalisisPage() {
     const header2 = ["No", "Username", "Nama", ...stats.map((_, i) => i + 1)];
     const dataRows = sesis.map((s, i) => {
       const u = usersRepo.byId(s.pesertaId);
-      const grid = stats.map(st => {
-         const j = s.jawaban.find(x => x.soalId === st.soalId);
-         if (!j) return 0;
-         return (j.skor && j.skor > 0) ? 1 : 0;
-      });
+      const grid = barisButir(s, stats, soalUntukSesi(s), poinMaks);
       return [i + 1, u?.username ?? "-", u?.namaLengkap ?? "-", ...grid];
     });
 
@@ -103,9 +105,9 @@ function AnalisisPage() {
   return (
     <div className="mx-auto max-w-6xl space-y-6 pb-12">
       <div className="p-6 rounded-lg border">
-        <Link to="/admin/analitik" className="text-sm font-medium text-muted-foreground hover:text-primary transition-colors flex items-center gap-1 w-fit mb-3">
+        {bolehHasil && <Link to="/admin/analitik" className="text-sm font-medium text-muted-foreground hover:text-primary transition-colors flex items-center gap-1 w-fit mb-3">
           ← Kembali ke daftar analitik
-        </Link>
+        </Link>}
         <h1 className="text-2xl font-semibold tracking-tight">Analisis Butir Soal</h1>
         <p className="text-sm text-muted-foreground mt-1">
           Analisis komprehensif tingkat kesukaran, indeks diskriminasi (metode upper-lower 27%), dan efektivitas daya pengecoh opsi.
@@ -160,9 +162,9 @@ function AnalisisPage() {
                   <div className="flex items-center gap-1.5 bg-background border px-2.5 py-1 rounded-lg">
                     <Target className="h-3.5 w-3.5 text-muted-foreground" />
                     <span className="font-medium text-muted-foreground">TK:</span>
-                    <strong className="text-foreground">{Math.round(s.tingkatKesukaran * 1000) / 10}%</strong>
+                    <strong className="text-foreground">{teksPersen(s.tingkatKesukaran)}</strong>
                     <Badge
-                      variant={s.tingkatKesukaran > 0.7 ? "default" : s.tingkatKesukaran < 0.3 ? "destructive" : "secondary"}
+                      variant={s.tingkatKesukaran === null ? "outline" : s.tingkatKesukaran > 0.7 ? "default" : s.tingkatKesukaran < 0.3 ? "destructive" : "secondary"}
                       className="text-label font-semibold px-1.5 py-0"
                     >
                       {labelKesukaran(s.tingkatKesukaran)}
@@ -171,9 +173,9 @@ function AnalisisPage() {
                   <div className="flex items-center gap-1.5 bg-background border px-2.5 py-1 rounded-lg">
                     <PercentSquare className="h-3.5 w-3.5 text-muted-foreground" />
                     <span className="font-medium text-muted-foreground">DK:</span>
-                    <strong className="text-foreground">{Math.round(s.indeksDiskriminasi * 100) / 100}</strong>
+                    <strong className="text-foreground">{s.indeksDiskriminasi === null ? "-" : Math.round(s.indeksDiskriminasi * 100) / 100}</strong>
                     <Badge
-                      variant={s.indeksDiskriminasi >= 0.4 ? "default" : s.indeksDiskriminasi <= 0.19 ? "destructive" : "secondary"}
+                      variant={s.indeksDiskriminasi === null ? "outline" : s.indeksDiskriminasi >= 0.4 ? "default" : s.indeksDiskriminasi < 0.2 ? "destructive" : "secondary"}
                       className="text-label font-semibold px-1.5 py-0"
                     >
                       {labelDiskriminasi(s.indeksDiskriminasi)}
@@ -181,7 +183,7 @@ function AnalisisPage() {
                   </div>
                   <div className="flex items-center gap-1.5 bg-background border px-2.5 py-1 rounded-lg">
                     <AlertCircle className="h-3.5 w-3.5 text-muted-foreground" />
-                    <strong>{s.jumlahBenar}</strong> <span className="text-muted-foreground">/ {s.jumlahMengerjakan} benar</span>
+                    <strong>{soal.tipe === "essay" ? s.jumlahDinilai : s.jumlahBenar}</strong> <span className="text-muted-foreground">/ {s.jumlahMengerjakan} {soal.tipe === "essay" ? "dinilai" : "benar"}</span>
                   </div>
                 </div>
               </div>

@@ -45,6 +45,15 @@ Format ini mengikuti prinsip [Keep a Changelog](https://keepachangelog.com/id/1.
 
 ### Fixed
 
+- Statistik ujian memakai peserta ujian itu sendiri, persentase nilai, dan nilai esai yang sebenarnya; batas lulus dan lebar rentang dapat diatur di halaman laporan.
+- Tab "Wawasan AI" yang berisi contoh tetap diganti "Penguasaan Topik" yang dihitung dari jawaban peserta.
+- Data panel staf diperbarui saat berpindah halaman, saat kembali ke tab, atau lewat tombol "Perbarui data", tanpa menghapus isian yang belum disimpan.
+- Anggota kelas yang ditambah orang lain tidak lagi tertimpa oleh formulir yang sudah lama terbuka.
+- **Perlu dicek:** sakelar menu Hasil dan Laporan kini benar-benar membuka dan menutup halaman analitik, juga di server. Role yang sakelarnya mati akan kehilangan halaman itu. Tautan Hasil Ujian, Rekap Nilai, Analisis Butir Soal, dan Import Word ditambahkan.
+- Panjang esai, isi soal, jenis dan total unggahan, serta ukuran permintaan dibatasi di server. Sisa penyimpanan tampil di File Manager dan peringatan muncul sebelum penuh. Batas totalnya `UPLOAD_MAX_TOTAL_MB`.
+- Galat internal tidak lagi tampil ke pengguna; yang muncul pesan umum dengan kode rujukan untuk log server.
+- Impor soal Excel, Word, dan JSON tersimpan seluruhnya atau tidak sama sekali, menampilkan setiap masalah beserta nomornya, dan tidak menggandakan soal saat diulang. Impor Word kembali membaca pilihan dan kunci jawaban.
+- Modul, topik, dan ujian baru langsung tampil dan dapat dipakai tanpa memuat ulang halaman. Admin Jurusan dengan beberapa mata kuliah memilih mata kuliahnya saat membuat ujian.
 - Panel staf tetap terbuka normal pada ribuan sesi ujian; salinan soal dan jawaban hanya diambil saat halaman membutuhkannya.
 - Membuka panel staf tidak lagi membuat penyimpanan jawaban peserta tertahan belasan detik.
 - Kegagalan memuat data panel selalu tampil sebagai galat dengan tombol "Coba lagi", dan pengaturan tidak dapat disimpan pada keadaan itu.

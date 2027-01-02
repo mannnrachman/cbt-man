@@ -54,7 +54,7 @@ test("published and ongoing exams keep the edit action with question source guar
   assert.match(editor, /const locked = u\.status !== "draft" \|\| hasSessions/);
   assert.match(editor, /<fieldset disabled=\{locked\}/);
   assert.match(editor, /const result = await ujianRepo\.flush\(\)/);
-  assert.match(server, /if \(existing\?\.status === "published"\) throw new Error/);
+  assert.match(server, /if \(existing\?\.status === "published"\) throw new DataError/);
   assert.match(server, /where: \{ id: item\.id, status: "draft" \}, data: writeData/);
 });
 
