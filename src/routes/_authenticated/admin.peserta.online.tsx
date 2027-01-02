@@ -2,6 +2,7 @@ import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { useEffect, useState, useMemo, useRef } from "react";
 import { actionLiveSesiServer, getLiveOnlineSesis } from "@/lib/server/sesi/functions";
 import { Activity, AlertTriangle, Users, Timer, CheckCircle2, Search, MonitorPlay, StopCircle, RefreshCcw } from "lucide-react";
+import { labelWaktuKhusus } from "@/lib/cbt/time";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
@@ -148,6 +149,7 @@ function OnlinePage() {
           <div className="divide-y divide-border">
             {sesis.map(({ s, u, ex, dijawab, totalSoal, progress }) => {
               const sisaMs = s.endsAt ? Math.max(0, s.endsAt - Date.now()) : 0;
+              const waktuKhusus = labelWaktuKhusus(s, s.jamKhusus);
               const isCritical = sisaMs > 0 && sisaMs < 300000;
               
               return (
@@ -163,6 +165,9 @@ function OnlinePage() {
                       <div className="min-w-0">
                         <h3 className="font-medium text-sm text-foreground truncate group-hover:text-primary transition-colors duration-300 ease-spring">{u?.namaLengkap ?? "Unknown"}</h3>
                         <div className="text-label text-muted-foreground truncate">{ex?.nama ?? "Unknown Exam"}</div>
+                        {waktuKhusus && (
+                          <div className="text-label font-medium text-warn" suppressHydrationWarning>{waktuKhusus}</div>
+                        )}
                       </div>
                     </div>
 

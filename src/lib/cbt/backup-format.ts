@@ -17,6 +17,7 @@ import {
   UjianSchema,
   UnitAkademikSchema,
   UserSchema,
+  WaktuKhususSchema,
 } from "./types";
 
 export const FileBackupSchema = z.object({
@@ -54,9 +55,10 @@ const SECTIONS = {
   modul: ModulSchema,
   topik: TopikSchema,
   soal: SoalSchema,
-  ujian: UjianSchema,
+  ujian: UjianSchema.extend({ soalBeku: z.array(SoalSchema.loose()).optional() }),
   token: TokenUjianSchema,
   tokenClaims: TokenClaimSchema,
+  waktuKhusus: WaktuKhususSchema,
   // Isi jawaban dan salinan soal disimpan apa adanya, termasuk kolom yang belum dikenal skema ini.
   sesi: SesiUjianSchema.extend({
     soalSnapshot: z.array(SoalSchema.loose()).default([]),

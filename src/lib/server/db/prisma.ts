@@ -4,21 +4,26 @@ import { createSqliteAdapter, loadLocalEnv } from "./sqlite-adapter.mjs";
 
 loadLocalEnv();
 
+// Salinan soal beku berukuran besar dan memuat kunci, jadi hanya dimuat bila diminta dengan jelas.
+const createClient = () =>
+  new PrismaClient({ adapter: createSqliteAdapter(), omit: { ujian: { soalBeku: true } } });
+type Client = ReturnType<typeof createClient>;
+
 declare global {
-  var __cbtmanPrisma: PrismaClient | undefined;
+  var __cbtmanPrisma: Client | undefined;
 }
 
 function isSqliteFileUrl(url: string | undefined): boolean {
   return Boolean(url?.trim().startsWith("file:"));
 }
 
-async function applySqlitePragmas(client: PrismaClient): Promise<void> {
+async function applySqlitePragmas(client: Client): Promise<void> {
   if (!isSqliteFileUrl(process.env.DATABASE_URL)) return;
   await client.$queryRawUnsafe("PRAGMA journal_mode=WAL");
   await client.$queryRawUnsafe("PRAGMA busy_timeout=5000");
 }
 
-export const prisma = globalThis.__cbtmanPrisma ?? new PrismaClient({ adapter: createSqliteAdapter() });
+export const prisma = globalThis.__cbtmanPrisma ?? createClient();
 
 void applySqlitePragmas(prisma).catch(() => undefined);
 

@@ -45,6 +45,13 @@ Format ini mengikuti prinsip [Keep a Changelog](https://keepachangelog.com/id/1.
 
 ### Fixed
 
+- Soal, kunci, dan pilihan jawaban dibekukan sejak peserta pertama mulai. Peserta setelah perpanjangan atau susulan menerima soal yang sama walaupun bank soal sudah diubah atau dihapus.
+- Jam mulai, jam selesai, dan durasi ujian terbit dapat diubah selama ujian belum mulai; setelah itu waktu hanya dapat ditambah.
+- Admin Jurusan dan Super Admin dapat memberi tambahan menit atau jam masuk khusus kepada satu atau beberapa peserta, dengan alasan yang tercatat di audit log.
+- Nilai dan kunci ditahan sampai waktu khusus terakhir lewat, dan peringatan muncul bila hasil sudah terbuka sebelum waktu ditambah.
+- **Migrasi database:** kolom `Ujian.soalBeku` dan `SesiUjian.tambahanMenit`, serta tabel `WaktuKhusus`. Data lama tidak diubah dan backup lama tetap dapat dipulihkan.
+- Nilai terbuka begitu semua peserta selesai, termasuk susulan, tanpa menunggu jam khususnya habis.
+- Jam khusus dapat diperbaiki atau dibatalkan selama pesertanya belum mulai, dan ikut bergeser bila jadwal ujian diubah.
 - Jawaban yang sudah diganti dari komputer lain tidak lagi tertimpa salinan lama di komputer sebelumnya.
 - Nilai yang baru terbuka setelah ujian berakhir tampil tanpa memuat ulang halaman, dan total nilai esai dibulatkan dua desimal.
 - Gambar dan audio soal pada hasil dan penilaian tetap terbuka setelah soalnya dihapus dari bank. Analisis butir memakai kunci yang dipakai saat menilai.

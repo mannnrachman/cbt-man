@@ -66,6 +66,7 @@ model User {
   sesi            SesiUjian[]   @relation("SesiPeserta")
   sessions        Session[]     @relation("UserSessions")
   tokenClaims     TokenClaim[]  @relation("PesertaTokenClaims")
+  waktuKhusus     WaktuKhusus[]
 }
 
 /// Sesi login server-side. `id` = token opaque 256-bit (randomBytes hex),
@@ -155,7 +156,11 @@ model Ujian {
   createdAt        BigInt
   creator          User         @relation("UjianCreator", fields: [createdBy], references: [id])
   tokens           TokenUjian[]
+  /// Salinan kumpulan soal beserta kuncinya (JSON), dibuat bersama sesi pertama. Semua sesi
+  /// berikutnya mengambil soal dari sini. Tidak dimuat secara default; lihat db/prisma.ts.
+  soalBeku         String?
   tokenClaims      TokenClaim[]
+  waktuKhusus      WaktuKhusus[]
   sesi             SesiUjian[]
 }
 
@@ -188,6 +193,19 @@ model TokenClaim {
   @@index([ujianId])
 }
 
+/// Jam masuk sendiri untuk peserta yang terlambat atau susulan, di luar jadwal umum ujian.
+model WaktuKhusus {
+  id        String @id
+  ujianId   String
+  pesertaId String
+  beginAt   BigInt
+  endAt     BigInt
+  ujian     Ujian  @relation(fields: [ujianId], references: [id], onDelete: Cascade)
+  peserta   User   @relation(fields: [pesertaId], references: [id], onDelete: Cascade)
+
+  @@unique([ujianId, pesertaId])
+}
+
 model SesiUjian {
   id           String     @id
   ujianId      String
@@ -195,7 +213,10 @@ model SesiUjian {
   status       StatusSesi
   mulaiAt      BigInt?
   selesaiAt    BigInt?
+  /// Satu-satunya batas waktu sesi ini, sudah termasuk tambahanMenit
   endsAt       BigInt?
+  /// Jumlah menit yang ditambahkan khusus untuk peserta ini
+  tambahanMenit Int       @default(0)
   soalIds      String     @default("[]")
   soalSnapshot String     @default("[]")
   jawabanOrder String     @default("{}")

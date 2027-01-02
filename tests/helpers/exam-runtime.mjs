@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { createServerFn, database, load, runtime } from "./security-runtime.mjs";
 
 export const HOUR = 3_600_000;
@@ -6,8 +7,10 @@ export const HOUR = 3_600_000;
 export async function examRuntime() {
   const db = database();
   const { prisma } = db;
-  let caller = "admin";
-  const r = runtime(prisma, () => caller);
+  // Per call, so simultaneous requests keep their own caller.
+  const store = new AsyncLocalStorage();
+  const caller = () => store.getStore() ?? "admin";
+  const r = runtime(prisma, caller);
   const deps = {
     "@tanstack/react-start": { createServerFn },
     "@tanstack/start-server-core": { getRequestIP: () => "127.0.0.1", setResponseHeader() {} },
@@ -17,7 +20,7 @@ export async function examRuntime() {
     "../db/session": { deleteSessionsForUser: async () => {} },
     "@/lib/server/db/auth": r.auth,
     "@/lib/server/db/session": {
-      readSessionToken: () => caller, validateSession: (id) => prisma.user.findUnique({ where: { id } }),
+      readSessionToken: caller, validateSession: (id) => prisma.user.findUnique({ where: { id } }),
     },
   };
   const server = (path, stubs = {}) => load(`src/lib/server/${path}.ts`, { ...deps, ...stubs });
@@ -41,10 +44,7 @@ export async function examRuntime() {
     await prisma.modul.create({ data: { id: `m${n}`, nama: `m${n}`, mataKuliahId: `mk${n}` } });
     await prisma.topik.create({ data: { id: `t${n}`, modulId: `m${n}`, nama: `Topik ${n}` } });
   }
-  const as = (id, fn, data) => {
-    caller = id;
-    return fn({ data });
-  };
+  const as = (id, fn, data) => store.run(id, () => fn({ data }));
   const addSoal = (id, overrides = {}) => {
     const { jawaban = [["x", true], ["y", false]], ...rest } = overrides;
     return prisma.soal.create({

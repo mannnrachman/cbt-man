@@ -60,18 +60,12 @@ export function isSessionTerminal(status: StatusSesi): boolean {
 	return status === "selesai" || status === "kedaluwarsa";
 }
 
-/** A running session may be resumed only while both deadlines are in the future. */
+/** `endsAt` is the participant's own limit; it may lie beyond the exam schedule. */
 export function isSessionResumable(
 	sesi: Pick<SesiUjian, "status" | "endsAt">,
-	ujian: Pick<Ujian, "endAt">,
 	now: number = Date.now(),
 ): boolean {
-	return (
-		isSessionActive(sesi.status) &&
-		sesi.endsAt !== undefined &&
-		sesi.endsAt > now &&
-		(ujian.endAt === undefined || ujian.endAt > now)
-	);
+	return isSessionActive(sesi.status) && sesi.endsAt !== undefined && sesi.endsAt > now;
 }
 
 // ---------------- 2. Exam lifecycle ----------------
@@ -181,7 +175,7 @@ export function isTokenClaimableBy(
 // ---------------- 6. Result reveal ----------------
 // Scores, answer keys and pembahasan stay redacted until the session is selesai,
 // the exam allows them, AND nobody can still work on the exam: its endAt has
-// passed and no session is running. Otherwise an early finisher could pass the
+// passed, no session is running and no special entry window is left. Otherwise an early finisher could pass the
 // key on. Only the server sees every session, so the peserta snapshot switches
 // showResult/showResultDetail off while isResultReleased is false.
 

@@ -1,8 +1,9 @@
 import { createFileRoute, Link, Outlet, useParams, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { ujianRepo, unitAkademikRepo, hydrateRepos, mataKuliahRepo, semesterRepo, penawaranRepo, sesiRepo } from "@/lib/cbt/repos";
+import { ujianRepo, unitAkademikRepo, hydrateRepos, invalidateReposCache, mataKuliahRepo, semesterRepo, penawaranRepo, sesiRepo } from "@/lib/cbt/repos";
 
 import { uid } from "@/lib/cbt/storage";
+import { fromDateTimeLocal, toDateTimeLocal } from "@/lib/cbt/time";
 import { getExamAudienceMode, type ExamAudienceMode } from "@/lib/cbt/exam-audience";
 import type { Ujian, TopicSet } from "@/lib/cbt/types";
 import { Card, CardContent } from "@/components/ui/card";
@@ -17,6 +18,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Plus, Trash2, Save, Lock, ArrowLeft, FileSignature, KeyRound, Users, BarChart3, CalendarClock, Calendar, Clock, Info, FileText } from "lucide-react";
 import { toast } from "sonner";
@@ -24,6 +26,7 @@ import { cn } from "@/lib/utils";
 import { RichEditor, RichView } from "@/components/cbt/RichEditor";
 import { AdminPage, AdminPageHeader } from "@/components/cbt/AdminPage";
 import { ConfirmDialog } from "@/components/cbt/ConfirmDialog";
+import { UbahJadwalDialog } from "@/components/cbt/WaktuUjianDialog";
 import {
   Dialog,
   DialogContent,
@@ -41,19 +44,6 @@ import {
   visibleTopiks,
 } from "@/lib/cbt/access";
 import { fetchUjianByIdServer, mutateUjianServer, extendJadwalUjianServer } from "@/lib/server/ujian/functions";
-
-function toDateTimeLocal(value?: number) {
-  if (value === undefined) return "";
-  const date = new Date(value);
-  const pad = (part: number) => String(part).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
-}
-
-function fromDateTimeLocal(value: string) {
-  if (!value) return undefined;
-  const timestamp = Date.parse(value);
-  return Number.isFinite(timestamp) ? timestamp : undefined;
-}
 
 function formatReadableDate(value?: number) {
   if (!value) return "";
@@ -142,6 +132,9 @@ function UjianEditor() {
   const [extendOpen, setExtendOpen] = useState(false);
   const [newEndAtInput, setNewEndAtInput] = useState("");
   const [isExtending, setIsExtending] = useState(false);
+  const [extendReason, setExtendReason] = useState("");
+  const [extendWarning, setExtendWarning] = useState<string | null>(null);
+  const [jadwalOpen, setJadwalOpen] = useState(false);
   // After the auth store hydrates, re-evaluate the access check. If the
   // operator is out of scope, flip to the lock screen.
   useEffect(() => {
@@ -342,6 +335,8 @@ function UjianEditor() {
     const baseTime = u.endAt ? Math.max(Date.now(), Number(u.endAt)) : Date.now();
     const d = new Date(baseTime + 60 * 60 * 1000);
     setNewEndAtInput(toDateTimeLocal(d.getTime()));
+    setExtendReason("");
+    setExtendWarning(null);
     setExtendOpen(true);
   }
 
@@ -360,6 +355,10 @@ function UjianEditor() {
       toast.error("Batas waktu selesai harus lebih besar dari waktu mulai");
       return;
     }
+    if (!extendReason.trim()) {
+      toast.error("Alasan wajib diisi");
+      return;
+    }
 
     setIsExtending(true);
     try {
@@ -367,9 +366,15 @@ function UjianEditor() {
         data: {
           ujianId: u.id,
           newEndAt,
+          alasan: extendReason,
+          konfirmasiHasilTerbuka: extendWarning !== null,
         },
       });
 
+      if (!res.ok && "hasilTerbuka" in res) {
+        setExtendWarning(res.error);
+        return;
+      }
       if (!res.ok) {
         toast.error(res.error || "Gagal memperpanjang jadwal ujian");
         return;
@@ -377,6 +382,8 @@ function UjianEditor() {
 
       setU((prev) => prev ? { ...prev, endAt: newEndAt } : prev);
       toast.success("Jadwal ujian berhasil diperpanjang");
+      invalidateReposCache();
+      void hydrateRepos().catch(() => undefined);
       setExtendOpen(false);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Terjadi kesalahan saat memperpanjang jadwal");
@@ -407,6 +414,7 @@ function UjianEditor() {
   const sessionCount = sesiRepo.all().filter((s) => s.ujianId === id).length;
   const hasSessions = sessionCount > 0;
   const locked = u.status !== "draft" || hasSessions;
+  const jadwalBebas = u.status === "published" && !hasSessions && u.beginAt !== undefined && Date.now() < u.beginAt;
   const totalSoal = u.topicSets.reduce((total, topicSet) => total + (Number(topicSet.jumlah) || 0), 0);
 
   return (
@@ -493,6 +501,13 @@ function UjianEditor() {
         </div>
 
         {u.status === "published" && (
+          <div className="flex flex-wrap items-center gap-2">
+          {jadwalBebas && (
+            <Button type="button" variant="outline" size="sm" onClick={() => setJadwalOpen(true)} className="h-8 text-label font-medium">
+              <Clock className="mr-1 h-3.5 w-3.5" />
+              Ubah Jadwal
+            </Button>
+          )}
           <Button
             type="button"
             variant="outline"
@@ -503,10 +518,11 @@ function UjianEditor() {
             <CalendarClock className="mr-1 h-3.5 w-3.5" />
             Perpanjang Jadwal
           </Button>
+          </div>
         )}
       </div>
 
-      {locked && <p className="rounded-md border border-warn/30 bg-warn/10 px-4 py-3 text-sm text-warn" role="status">Paket yang sudah dipublikasikan atau memiliki sesi tidak dapat diedit.</p>}
+      {locked && <p className="rounded-md border border-warn/30 bg-warn/10 px-4 py-3 text-sm text-warn" role="status">Paket yang sudah dipublikasikan atau memiliki sesi tidak dapat diedit.{jadwalBebas && " Jam dan durasinya masih dapat diubah lewat Ubah Jadwal sampai ujian mulai."}</p>}
       <fieldset disabled={locked} aria-disabled={locked} className="min-w-0 space-y-4">
       <Card className="border-border">
         <CardContent className="space-y-4 p-4">
@@ -614,6 +630,16 @@ function UjianEditor() {
         onConfirm={hasSessions ? () => setDeleteOpen(false) : hapus}
       />
 
+      <UbahJadwalDialog
+        open={jadwalOpen}
+        ujian={u}
+        onBatal={() => setJadwalOpen(false)}
+        onSelesai={() => {
+          setU(ujianRepo.byId(id) ?? u);
+          setJadwalOpen(false);
+        }}
+      />
+
       <Dialog open={extendOpen} onOpenChange={setExtendOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
@@ -652,6 +678,22 @@ function UjianEditor() {
                 Berlaku untuk peserta yang belum mulai dan yang sedang mengerjakan. Ujian yang sudah dikumpulkan tidak dibuka kembali.
               </p>
             </div>
+            <div className="space-y-2">
+              <Label htmlFor="perpanjang-alasan" className="text-label font-semibold text-foreground">Alasan</Label>
+              <Textarea
+                id="perpanjang-alasan"
+                required
+                maxLength={500}
+                rows={2}
+                value={extendReason}
+                onChange={(e) => setExtendReason(e.target.value)}
+              />
+            </div>
+            {extendWarning && (
+              <p role="alert" className="rounded-lg border border-warn bg-warn/10 p-3 text-label font-medium text-warn">
+                {extendWarning}
+              </p>
+            )}
           </div>
 
           <DialogFooter className="gap-2 sm:gap-0">
@@ -667,10 +709,11 @@ function UjianEditor() {
             <Button
               type="button"
               size="sm"
+              variant={extendWarning ? "destructive" : "default"}
               disabled={isExtending}
               onClick={handleExtendJadwal}
             >
-              {isExtending ? "Menyimpan..." : "Simpan Jadwal"}
+              {isExtending ? "Menyimpan..." : extendWarning ? "Tetap Simpan" : "Simpan Jadwal"}
             </Button>
           </DialogFooter>
         </DialogContent>

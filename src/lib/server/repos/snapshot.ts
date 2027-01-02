@@ -1,10 +1,11 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { prisma } from "@/lib/server/db/prisma";
-import { parseJson, toNumber } from "@/lib/server/db/json";
+import { parseJson } from "@/lib/server/db/json";
 import { participantSessionQuestions } from "@/lib/cbt/session-answers";
-import { canRevealResult, canRevealScore, isResultReleased } from "@/lib/cbt/state-machines";
+import { canRevealResult, canRevealScore } from "@/lib/cbt/state-machines";
 import { requestedUjianScopeAllowed, resolveOperatorScopes } from "@/lib/cbt/ujian-scope";
 import { isOperatorRole } from "@/lib/cbt/roles";
+import { findReleasedExamIds } from "./result-release";
 import { hitungEsaiBelumDinilai, hitungJawabanBenar } from "@/lib/cbt/scoring";
 import { 
 	Snapshot, 
@@ -15,6 +16,7 @@ import {
 	mapUjian, 
 	mapToken, 
 	mapSesi, mapPenawaran,
+	mapWaktuKhusus,
 	buildConfig 
 } from "./mappers";
 
@@ -22,7 +24,7 @@ export async function loadSnapshotRows(): Promise<SnapshotRows> {
 		const [
 			users, unitAkademik, tahunAkademik, semester, mataKuliah,
 			modul, topik, penawaran, soal,
-			ujian, token, sesi, config
+			ujian, token, sesi, waktuKhusus, config
 		] = await Promise.all([
 			prisma.user.findMany({ include: { createdUjians: false } }),
 			prisma.unitAkademik.findMany({ orderBy: { nama: "asc" } }),
@@ -40,6 +42,7 @@ export async function loadSnapshotRows(): Promise<SnapshotRows> {
 			prisma.ujian.findMany({ orderBy: { createdAt: "asc" } }),
 			prisma.tokenUjian.findMany({ orderBy: { kode: "asc" } }),
 			prisma.sesiUjian.findMany({ orderBy: { createdAt: "asc" } }),
+			prisma.waktuKhusus.findMany(),
 			prisma.appConfig.findUnique({ where: { id: "app" } }),
 		]);
 
@@ -51,7 +54,7 @@ export async function loadSnapshotRows(): Promise<SnapshotRows> {
 		penawaran: penawaran.map(mapPenawaran),
 
 		modul: modul.map(m => ({ ...m, mataKuliahId: m.mataKuliahId ?? undefined })), 
-		topik: topik.map((item) => ({ ...item, mataKuliahId: item.mataKuliahId ?? undefined })), soal, ujian, token, sesi, config
+		topik: topik.map((item) => ({ ...item, mataKuliahId: item.mataKuliahId ?? undefined })), soal, ujian, token, sesi, waktuKhusus, config
 	};
 }
 
@@ -70,6 +73,7 @@ export function adminSnapshot(rows: SnapshotRows): Snapshot {
 		ujian: rows.ujian.map(mapUjian),
 		token: rows.token.map(mapToken),
 		sesi: rows.sesi.map(mapSesi),
+		waktuKhusus: rows.waktuKhusus.map(mapWaktuKhusus),
 		config: buildConfig(rows.config),
 	};
 }
@@ -158,22 +162,16 @@ export function operatorSnapshot(rows: SnapshotRows, caller: UserRow): Snapshot 
 		ujian: ujian.map(mapUjian),
 		token: token.map(mapToken),
 		sesi: sesi.map(mapSesi),
+		waktuKhusus: rows.waktuKhusus.filter((item) => ujianIds.has(item.ujianId)).map(mapWaktuKhusus),
 		config: buildConfig(rows.config),
 	};
 }
 
 /** Exams among `ujian` whose scores and keys may open: nobody can work on them any more. */
-export async function releasedExamIds(
+export function releasedExamIds(
 	ujian: readonly { id: string; endAt: bigint | null }[],
 ): Promise<Set<string>> {
-	const running = await prisma.sesiUjian.findMany({
-		where: { ujianId: { in: ujian.map((item) => item.id) }, status: "sedang" },
-		select: { ujianId: true, status: true, endsAt: true },
-	});
-	return new Set(ujian.filter((item) => isResultReleased(
-		{ endAt: toNumber(item.endAt) },
-		running.filter((sesi) => sesi.ujianId === item.id).map((sesi) => ({ ...sesi, endsAt: toNumber(sesi.endsAt) })),
-	)).map((item) => item.id));
+	return findReleasedExamIds(prisma, ujian);
 }
 
 	export function pesertaSnapshot(rows: SnapshotRows, caller: UserRow, releasedIds: ReadonlySet<string>): Snapshot {
@@ -230,12 +228,15 @@ export async function releasedExamIds(
 		// exam's token inventory in the general snapshot.
 		token: [],
 		sesi: sesiForParticipant,
+		waktuKhusus: rows.waktuKhusus
+			.filter((item) => item.pesertaId === caller.id && ujianIds.has(item.ujianId))
+			.map(mapWaktuKhusus),
 		config: buildConfig(rows.config),
 	};
 }
 
 export async function loadPesertaSnapshotRows(caller: UserRow): Promise<SnapshotRows> {
-	const [publishedUjian, unitAkademik, sesiRows, config] = await Promise.all([
+	const [publishedUjian, unitAkademik, sesiRows, waktuKhusus, config] = await Promise.all([
 		prisma.ujian.findMany({
 			where: { status: "published" },
 			orderBy: { createdAt: "asc" },
@@ -245,6 +246,7 @@ export async function loadPesertaSnapshotRows(caller: UserRow): Promise<Snapshot
 			where: { pesertaId: caller.id },
 			orderBy: { createdAt: "asc" },
 		}),
+		prisma.waktuKhusus.findMany({ where: { pesertaId: caller.id } }),
 		prisma.appConfig.findUnique({ where: { id: "app" } }),
 	]);
 
@@ -297,6 +299,7 @@ export async function loadPesertaSnapshotRows(caller: UserRow): Promise<Snapshot
 		ujian,
 		token: [],
 		sesi,
+		waktuKhusus,
 		config,
 	};
 }

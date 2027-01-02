@@ -9,12 +9,14 @@ import {
   createExamSession,
   mataKuliahRepo,
   semesterRepo,
+  waktuKhususPeserta,
 } from "@/lib/cbt/repos";
 import { useAuthStore } from "@/lib/cbt/auth-store";
 import {
   getExamAvailabilityMessage,
   getExamAvailabilityStatus,
   isExamAvailable,
+  jadwalPribadi,
 } from "@/lib/cbt/availability";
 import { serverNow } from "@/lib/cbt/server-clock";
 import { isSessionFinished, isSessionResumable } from "@/lib/cbt/state-machines";
@@ -119,13 +121,15 @@ function PreUjianContent({
     const interval = setInterval(() => setNow(serverNow()), 5_000);
     return () => clearInterval(interval);
   }, []);
-  const availability = getExamAvailabilityStatus(ujian, now);
-  const examAllowed = isExamAvailable(ujian, now);
+  const khusus = waktuKhususPeserta(ujian.id, user.id);
+  const jadwal = jadwalPribadi(ujian, khusus, now);
+  const availability = getExamAvailabilityStatus(jadwal, now);
+  const examAllowed = isExamAvailable(jadwal, now);
   const sesiBerlangsung = sesiRepo
     .all()
-    .find((s) => s.ujianId === ujian.id && s.pesertaId === user.id && isSessionResumable(s, ujian, now));
-  const canOpen = examAllowed;
-  const blockedMessage = getExamAvailabilityMessage(availability, ujian);
+    .find((s) => s.ujianId === ujian.id && s.pesertaId === user.id && isSessionResumable(s, now));
+  const canOpen = examAllowed || !!sesiBerlangsung;
+  const blockedMessage = getExamAvailabilityMessage(availability, jadwal);
 
   const sesiSelesai = sesiRepo
     .all()
@@ -133,7 +137,7 @@ function PreUjianContent({
 
   // Ujian tetap berhenti di jadwal selesai, jadi peserta yang terlambat harus tahu sisa waktunya.
   const sisaMenit = Math.floor(
-    ((sesiBerlangsung?.endsAt ?? Math.min(now + ujian.durasiMenit * 60_000, ujian.endAt ?? Infinity)) - now) / 60_000,
+    ((sesiBerlangsung?.endsAt ?? Math.min(now + ujian.durasiMenit * 60_000, jadwal.endAt ?? Infinity)) - now) / 60_000,
   );
   const sisaLabel = sisaMenit < 1 ? "kurang dari 1 menit" : `${sisaMenit} menit`;
   const sisaWaktu = sesiBerlangsung
@@ -249,6 +253,12 @@ function PreUjianContent({
 
         <aside className="lg:col-span-1">
           <div className="space-y-6 rounded-lg border bg-card p-6 lg:sticky lg:top-8">
+            {khusus && jadwal.endAt === khusus.endAt && !sesiSelesai && (
+              <p role="status" className="rounded-lg border p-4 text-ui">
+                Anda mendapat jam khusus: {new Date(khusus.beginAt).toLocaleString("id-ID")} sampai{" "}
+                {new Date(khusus.endAt).toLocaleString("id-ID")}.
+              </p>
+            )}
             {!canOpen && (
               <div role="status" className="space-y-1 rounded-lg border border-destructive/40 p-4">
                 <p className="font-medium text-destructive">

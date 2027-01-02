@@ -69,3 +69,31 @@ export function getExamCountdown(beginAt: number | undefined, endAt: number | un
     };
   }
 }
+
+/** Nilai untuk `<input type="datetime-local">`, menurut zona waktu browser. */
+export function toDateTimeLocal(value?: number) {
+  if (value === undefined) return "";
+  const date = new Date(value);
+  const pad = (part: number) => String(part).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+export function fromDateTimeLocal(value: string) {
+  if (!value) return undefined;
+  const timestamp = Date.parse(value);
+  return Number.isFinite(timestamp) ? timestamp : undefined;
+}
+
+const jam = (value: number) => new Date(value).toLocaleString("id-ID", { dateStyle: "short", timeStyle: "short" });
+
+/** Keterangan waktu khusus seorang peserta untuk daftar peserta dan layar pantau. */
+export function labelWaktuKhusus(
+  sesi: { tambahanMenit?: number; endsAt?: number } | undefined,
+  khusus: { beginAt: number; endAt: number } | undefined,
+): string | null {
+  const bagian = [
+    khusus && `Jam khusus ${jam(khusus.beginAt)} – ${jam(khusus.endAt)}`,
+    sesi?.tambahanMenit && `+${sesi.tambahanMenit} menit${sesi.endsAt ? `, sampai ${jam(sesi.endsAt)}` : ""}`,
+  ].filter(Boolean);
+  return bagian.length > 0 ? bagian.join(" · ") : null;
+}

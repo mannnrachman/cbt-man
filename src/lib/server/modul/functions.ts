@@ -36,6 +36,7 @@ import type { Prisma } from "@prisma/client";
  * content of a published exam stays fixed until it ends. `topikIds` undefined
  * means every topic. `koreksi` is an edit that keeps the question in its pool:
  * it stays possible until the exam begins, never once anyone may have started.
+ * A make-up participant draws from the bank too while no frozen copy exists yet.
  */
 async function assertTopikTidakTerkunci(
 	tx: Prisma.TransactionClient,
@@ -45,12 +46,23 @@ async function assertTopikTidakTerkunci(
 	const now = Date.now();
 	const exams = await tx.ujian.findMany({
 		where: { status: "published" },
-		select: { nama: true, beginAt: true, endAt: true, topicSets: true, _count: { select: { sesi: true } } },
+		select: {
+			id: true, nama: true, beginAt: true, endAt: true, topicSets: true, _count: { select: { sesi: true } },
+			waktuKhusus: { where: { endAt: { gt: BigInt(now) } }, select: { beginAt: true }, orderBy: { beginAt: "asc" }, take: 1 },
+		},
 	});
-	const exam = exams.find((item) =>
-		!isExamEnded({ endAt: toNumber(item.endAt) }, now) &&
-		!(koreksi && item.beginAt !== null && now < Number(item.beginAt) && item._count.sesi === 0) &&
-		parseJson<{ topikId: string }[]>(item.topicSets, []).some((set) => !topikIds || topikIds.includes(set.topikId)));
+	const beku = new Set((await tx.ujian.findMany({
+		where: { id: { in: exams.filter((item) => item.waktuKhusus.length > 0).map((item) => item.id) }, soalBeku: { not: null } },
+		select: { id: true },
+	})).map((item) => item.id));
+	const exam = exams.find((item) => {
+		const berakhir = isExamEnded({ endAt: toNumber(item.endAt) }, now);
+		const susulan = beku.has(item.id) ? undefined : item.waktuKhusus[0];
+		if (berakhir && !susulan) return false;
+		const mulai = berakhir ? susulan!.beginAt : item.beginAt;
+		if (koreksi && mulai !== null && now < Number(mulai) && item._count.sesi === 0) return false;
+		return parseJson<{ topikId: string }[]>(item.topicSets, []).some((set) => !topikIds || topikIds.includes(set.topikId));
+	});
 	if (exam) {
 		throw new DataError(
 			`Bank soal ini dipakai ujian "${exam.nama}" yang sudah terbit dan belum berakhir, jadi tidak dapat diubah. ` +

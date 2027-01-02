@@ -1,6 +1,23 @@
-import type { Ujian } from "./types";
+import type { Ujian, WaktuKhusus } from "./types";
 
 export type ExamAvailability = "upcoming" | "active" | "ended" | "open";
+
+/**
+ * Jadwal yang berlaku untuk satu peserta: jadwal umum, ditambah jam khususnya. Jam khusus tidak
+ * pernah memendekkan jadwal umum, dan yang bersambung dengan jadwal umum menjadi satu rentang.
+ */
+export function jadwalPribadi(
+  ujian: Pick<Ujian, "beginAt" | "endAt">,
+  khusus: Pick<WaktuKhusus, "beginAt" | "endAt"> | null | undefined,
+  now: number = Date.now(),
+): Pick<Ujian, "beginAt" | "endAt"> {
+  const { beginAt, endAt } = ujian;
+  if (khusus && endAt !== undefined && khusus.endAt > endAt) {
+    if (khusus.beginAt <= endAt) return { beginAt, endAt: khusus.endAt };
+    if (now > endAt) return { beginAt: khusus.beginAt, endAt: khusus.endAt };
+  }
+  return { beginAt, endAt };
+}
 
 /**
  * Cek apakah ujian sedang dalam window waktu yang diizinkan.

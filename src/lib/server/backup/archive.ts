@@ -13,7 +13,7 @@ import {
 import { sanitizeHtml, sanitizeSoal } from "@/lib/cbt/sanitize";
 import { prisma } from "../db/prisma";
 import { writeAuditLog } from "../db/audit";
-import { stringifyJson, toBigInt } from "../db/json";
+import { parseJson, stringifyJson, toBigInt } from "../db/json";
 import {
 	finalizeFileRestore,
 	listFilesForBackup,
@@ -23,7 +23,7 @@ import {
 	stageFileRestore,
 	withFileOperationLock,
 } from "../files/functions";
-import { buildConfig, mapPenawaran, mapSesi, mapSoal, mapToken, mapUjian, mapUser, type UserRow } from "../repos/mappers";
+import { buildConfig, mapPenawaran, mapSesi, mapSoal, mapToken, mapUjian, mapUser, mapWaktuKhusus, type UserRow } from "../repos/mappers";
 
 type Caller = Pick<UserRow, "id" | "role">;
 
@@ -36,9 +36,9 @@ const credentialSchema = z.string().regex(/^pbkdf2\$[1-9][0-9]*\$[A-Za-z0-9+/]{2
 	.refine((value) => Number.isSafeInteger(Number(value.split("$")[1])) && Number(value.split("$")[1]) <= 100_000);
 
 // Satu transaksi, supaya tabel yang saling menunjuk berasal dari saat yang sama.
-// Isi sesi dan audit log diambil bertahap karena ukurannya tidak terbatas.
+// Isi sesi, soal beku, dan audit log diambil bertahap karena ukurannya tidak terbatas.
 async function loadRows() {
-	const [tahunAkademik, semester, unitAkademik, users, mataKuliah, penawaran, modul, topik, soal, ujian, token, tokenClaims, sesi, config] =
+	const [tahunAkademik, semester, unitAkademik, users, mataKuliah, penawaran, modul, topik, soal, ujian, token, tokenClaims, waktuKhusus, sesi, config] =
 		await prisma.$transaction([
 			prisma.tahunAkademik.findMany(),
 			prisma.semester.findMany(),
@@ -52,6 +52,7 @@ async function loadRows() {
 			prisma.ujian.findMany(),
 			prisma.tokenUjian.findMany(),
 			prisma.tokenClaim.findMany(),
+			prisma.waktuKhusus.findMany(),
 			prisma.sesiUjian.findMany({ select: { id: true } }),
 			prisma.appConfig.findUnique({ where: { id: "app" } }),
 		]);
@@ -63,6 +64,7 @@ async function loadRows() {
 		ujian: ujian.map(mapUjian),
 		token: token.map(mapToken),
 		tokenClaims: tokenClaims.map((item) => ({ ...item, claimedAt: Number(item.claimedAt) })),
+		waktuKhusus: waktuKhusus.map(mapWaktuKhusus),
 		sesiIds: sesi.map((item) => item.id),
 		config: buildConfig(config),
 	};
@@ -72,6 +74,13 @@ async function* sesiRows(ids: string[]) {
 	for (let i = 0; i < ids.length; i += PAGE_SIZE) {
 		const rows = await prisma.sesiUjian.findMany({ where: { id: { in: ids.slice(i, i + PAGE_SIZE) } } });
 		yield* rows.map(mapSesi);
+	}
+}
+
+async function* ujianRows(ujian: ReturnType<typeof mapUjian>[]) {
+	for (const item of ujian) {
+		const row = await prisma.ujian.findUnique({ where: { id: item.id }, select: { soalBeku: true } });
+		yield { ...item, soalBeku: parseJson(row?.soalBeku, undefined) };
 	}
 }
 
@@ -97,6 +106,7 @@ async function* backupJson(rows: ExportRows, files: ExportFiles): AsyncGenerator
 	yield `{"app":"cbtman","version":1,"exportedAt":${Date.now()},"config":${JSON.stringify(config)}`;
 	const sections: Record<string, Iterable<unknown> | AsyncIterable<unknown>> = {
 		...tables,
+		ujian: ujianRows(rows.ujian),
 		sesi: sesiRows(sesiIds),
 		auditLog: auditRows(),
 		files: (async function* () {
@@ -179,6 +189,7 @@ export async function deleteExamData(tx: Prisma.TransactionClient): Promise<void
 	await tx.jawaban.deleteMany();
 	await tx.sesiUjian.deleteMany();
 	await tx.tokenClaim.deleteMany();
+	await tx.waktuKhusus.deleteMany();
 	await tx.tokenUjian.deleteMany();
 	await tx.soal.deleteMany();
 	await tx.ujian.deleteMany();
@@ -256,6 +267,7 @@ async function replaceData(
 			endAt: toBigInt(item.endAt),
 			groupIds: stringifyJson(item.groupIds),
 			topicSets: stringifyJson(item.topicSets),
+			soalBeku: item.soalBeku ? stringifyJson(item.soalBeku) : null,
 			createdAt: BigInt(item.createdAt),
 		})),
 	}));
@@ -280,6 +292,9 @@ async function replaceData(
 		: [...new Map(legacyClaims.map((claim) => [`${claim.ujianId}::${claim.pesertaId}`, claim])).values()];
 	await inBatches(claims, (batch) => tx.tokenClaim.createMany({
 		data: batch.map((item) => ({ ...item, claimedAt: BigInt(item.claimedAt) })),
+	}));
+	await inBatches(rows.waktuKhusus, (batch) => tx.waktuKhusus.createMany({
+		data: batch.map((item) => ({ ...item, beginAt: BigInt(item.beginAt), endAt: BigInt(item.endAt) })),
 	}));
 	await inBatches(rows.sesi, (batch) => tx.sesiUjian.createMany({
 		data: batch.map((item) => ({
@@ -316,7 +331,7 @@ export async function restoreBackup(
 ): Promise<{ clearedSemester: number }> {
 	const rows: RestoreRows = {
 		tahunAkademik: [], semester: [], unitAkademik: [], users: [], mataKuliah: [], penawaran: [], modul: [],
-		topik: [], soal: [], ujian: [], token: [], tokenClaims: [], sesi: [], auditLog: [],
+		topik: [], soal: [], ujian: [], token: [], tokenClaims: [], waktuKhusus: [], sesi: [], auditLog: [],
 	};
 	const sections = new Set<string>();
 	let config: BackupConfig | undefined;
@@ -357,7 +372,9 @@ export async function restoreBackup(
 
 	// Sebelum transaksi, supaya pembersihan bank soal yang besar tidak menahan kunci database.
 	rows.soal = rows.soal.map(sanitizeSoal);
-	rows.ujian = rows.ujian.map((item) => ({ ...item, deskripsi: sanitizeHtml(item.deskripsi) }));
+	rows.ujian = rows.ujian.map((item) => ({
+		...item, deskripsi: sanitizeHtml(item.deskripsi), soalBeku: item.soalBeku?.map(sanitizeSoal),
+	}));
 
 	return withFileOperationLock(async () => {
 		let clearedSemester = 0;
