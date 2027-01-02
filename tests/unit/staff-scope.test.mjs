@@ -43,6 +43,7 @@ test("staff see and change only what their course scope covers", async () => {
     "@/lib/cbt/session-answers": {},
     "@/lib/cbt/ujian-scope": scopePolicy,
     "@/lib/cbt/roles": roles,
+    "@/lib/cbt/scoring": load("src/lib/cbt/scoring.ts"),
     "./mappers": mappers,
   });
   const typesModule = load("src/lib/cbt/types.ts");

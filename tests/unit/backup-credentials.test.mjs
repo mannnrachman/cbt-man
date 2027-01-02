@@ -26,7 +26,7 @@ test("privileged backup preserves current credentials and rejects unsafe restore
       "./state-machines.ts": load("src/lib/cbt/state-machines.ts", {
         "./availability.ts": load("src/lib/cbt/availability.ts"),
       }),
-    }), "@/lib/cbt/ujian-scope": r.scope, "@/lib/cbt/roles": r.roles, "./mappers": r.mappers,
+    }), "@/lib/cbt/ujian-scope": r.scope, "@/lib/cbt/roles": r.roles, "@/lib/cbt/scoring": load("src/lib/cbt/scoring.ts"), "./mappers": r.mappers,
   });
   const files = [{ id: "file", name: "test", mime: "text/plain", size: 1, createdAt: 1, extension: "txt", dataBase64: "YQ==" }];
   const server = load("src/lib/server/backup/functions.ts", {

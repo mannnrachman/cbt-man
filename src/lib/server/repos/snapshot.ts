@@ -4,6 +4,7 @@ import { parseJson } from "@/lib/server/db/json";
 import { participantSessionQuestions } from "@/lib/cbt/session-answers";
 import { requestedUjianScopeAllowed, resolveOperatorScopes } from "@/lib/cbt/ujian-scope";
 import { isOperatorRole } from "@/lib/cbt/roles";
+import { hitungEsaiBelumDinilai, hitungJawabanBenar } from "@/lib/cbt/scoring";
 import { 
 	Snapshot, 
 	SnapshotRows, 
@@ -173,7 +174,9 @@ export function operatorSnapshot(rows: SnapshotRows, caller: UserRow): Snapshot 
 	const mappedUjian = ujian.map(mapUjian);
 	const mappedSesi = sesi.map(mapSesi);
 	const ujianById = new Map(mappedUjian.map((item) => [item.id, item]));
-	const soal = participantSessionQuestions(mappedSesi, mappedUjian, rows.soal.map(mapSoal));
+	const bank = rows.soal.map(mapSoal);
+	const bankById = new Map(bank.map((item) => [item.id, item]));
+	const soal = participantSessionQuestions(mappedSesi, mappedUjian, bank);
 	const sesiForParticipant = mappedSesi.map((mapped) => {
 		const exam = ujianById.get(mapped.ujianId);
 		const canShowScore = mapped.status === "selesai" && !!exam?.showResult;
@@ -186,6 +189,8 @@ export function operatorSnapshot(rows: SnapshotRows, caller: UserRow): Snapshot 
 				: mapped.jawaban.map(({ skor: _skor, catatanGrader: _catatanGrader, ...answer }) => answer),
 			skorTotal: canShowScore ? mapped.skorTotal : undefined,
 			maxSkor: canShowScore ? mapped.maxSkor : undefined,
+			jumlahBenar: canShowScore ? hitungJawabanBenar(mapped, (id) => bankById.get(id)) : undefined,
+			esaiBelumDinilai: canShowScore ? hitungEsaiBelumDinilai(mapped, (id) => bankById.get(id)) : undefined,
 			gradedAt: canShowScore ? mapped.gradedAt : undefined,
 			gradedBy: undefined,
 		};

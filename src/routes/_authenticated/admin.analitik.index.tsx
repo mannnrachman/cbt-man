@@ -1,6 +1,6 @@
 
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { sesiRepo, mataKuliahRepo, semesterRepo, usersRepo, ujianRepo } from "@/lib/cbt/repos";
+import { sesiRepo, mataKuliahRepo, semesterRepo, usersRepo, ujianRepo, esaiBelumDinilai } from "@/lib/cbt/repos";
 import { Card, CardContent } from "@/components/ui/card";
 import { useAuthStore } from "@/lib/cbt/auth-store";
 import { AdminPage, AdminPageHeader } from "@/components/cbt/AdminPage";
@@ -102,8 +102,8 @@ export function AnalitikIndex() {
               const sesiLengkap = semuaSesi.filter((s) => s.ujianId === u.id && s.status === "selesai").length;
               const mk = u.mataKuliahId ? mataKuliahRepo.byId(u.mataKuliahId) : null;
 
-              const skors = semuaSesi.filter(s => s.ujianId === u.id && s.status === "selesai" && s.skorTotal !== undefined).map(s => s.skorTotal!);
-              const avg = skors.length > 0 ? Math.round(skors.reduce((a,b)=>a+b, 0) / skors.length) : 0;
+              const skors = semuaSesi.filter(s => s.ujianId === u.id && s.status === "selesai" && s.skorTotal !== undefined && esaiBelumDinilai(s) === 0).map(s => s.skorTotal!);
+              const avg = skors.length > 0 ? Math.round(skors.reduce((a,b)=>a+b, 0) / skors.length) : "-";
               const maxSkor = u.poinBenar * (u.topicSets || []).reduce((a, b) => a + b.jumlah, 0);
 
               const progress = peserta.length > 0 ? Math.round((sesiLengkap / peserta.length) * 100) : 0;

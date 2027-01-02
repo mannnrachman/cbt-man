@@ -1,8 +1,10 @@
-import { createFileRoute, Link, useParams } from "@tanstack/react-router";
+import { createFileRoute, Link, useBlocker, useParams } from "@tanstack/react-router";
 import { useState } from "react";
-import { sesiRepo, ujianRepo, soalRepo, usersRepo, hydrateRepos } from "@/lib/cbt/repos";
+import { sesiRepo, ujianRepo, usersRepo, hydrateRepos, gradeEssay, esaiBelumDinilai, soalUntukSesi } from "@/lib/cbt/repos";
 import { useAuthStore } from "@/lib/cbt/auth-store";
-import { recomputeSkor } from "@/lib/cbt/scoring";
+import { statusNilai } from "@/lib/cbt/scoring";
+import type { JawabanSesi } from "@/lib/cbt/types";
+import { ConfirmDialog } from "@/components/cbt/ConfirmDialog";
 import { RichView } from "@/components/cbt/RichEditor";
 import { toast } from "sonner";
 import { CheckCircle2, AlertTriangle, Save } from "lucide-react";
@@ -20,11 +22,27 @@ export const Route = createFileRoute("/_authenticated/admin/evaluasi/$id")({
   component: EvaluasiSesi,
 });
 
+type Draft = {
+  skor: string;
+  catatan: string;
+  /** Penilaian yang tampil saat pengisian dimulai; server menolak bila sudah berbeda. */
+  sebelumnya: { skor: number | null; catatan: string };
+};
+
+function draftAwal(j: JawabanSesi): Draft {
+  const catatan = j.catatanGrader ?? "";
+  return { skor: String(j.skor ?? ""), catatan, sebelumnya: { skor: j.skor ?? null, catatan } };
+}
+
 function EvaluasiSesi() {
   const { id } = useParams({ from: "/_authenticated/admin/evaluasi/$id" });
   const me = useAuthStore((s) => s.user);
   const [sesi, setSesi] = useState(sesiRepo.byId(id));
   const [isSaving, setIsSaving] = useState(false);
+  const [drafts, setDrafts] = useState<Record<string, Draft>>({});
+  const [konflik, setKonflik] = useState<Record<string, string>>({});
+  const adaDraft = Object.keys(drafts).length > 0;
+  const blocker = useBlocker({ shouldBlockFn: () => adaDraft, enableBeforeUnload: () => adaDraft, withResolver: true });
   
   if (!me) return <div className="py-20 text-center text-sm font-semibold text-muted-foreground">Akses Ditolak</div>;
   if (!sesi) return <div className="py-20 text-center text-sm font-semibold text-muted-foreground">Sesi tidak ditemukan</div>;
@@ -34,72 +52,102 @@ function EvaluasiSesi() {
   
   const peserta = usersRepo.byId(sesi.pesertaId);
 
-  const items = sesi.jawaban
-    .map((j, idx) => ({ j, idx, soal: soalRepo.byId(j.soalId) }))
-    .filter((x) => x.soal?.tipe === "essay");
+  const cariSoal = soalUntukSesi(sesi);
+  const items = sesi.jawaban.flatMap((j, idx) => {
+    const soal = cariSoal(j.soalId);
+    return soal?.tipe === "essay" ? [{ j, idx, soal }] : [];
+  });
 
-  const totalUngraded = items.filter(x => typeof x.j.skor !== 'number').length;
+  const totalUngraded = esaiBelumDinilai(sesi);
 
-  function normalizeSkor(skor: number | undefined): number | undefined {
-    if (skor === undefined || !Number.isFinite(skor)) return undefined;
-    return Math.max(0, Math.min(ujian!.poinBenar, skor));
+  function ubahDraft(j: JawabanSesi, isian: Partial<Pick<Draft, "skor" | "catatan">>) {
+    setDrafts(({ [j.soalId]: lama = draftAwal(j), ...sisa }) => {
+      const baru = { ...lama, ...isian };
+      const { skor, catatan } = lama.sebelumnya;
+      // Isian yang dikembalikan seperti semula bukan perubahan.
+      if (baru.skor === String(skor ?? "") && baru.catatan === catatan) return sisa;
+      return { ...sisa, [j.soalId]: baru };
+    });
+    setKonflik(({ [j.soalId]: _, ...sisa }) => sisa);
   }
 
-  function setSkor(idx: number, skor: number | undefined, catatan: string) {
-    if (!sesi) return;
-    const next = {
-      ...sesi,
-      jawaban: sesi.jawaban.map((x, i) =>
-        i === idx ? { ...x, skor: normalizeSkor(skor), catatanGrader: catatan } : x,
-      ),
-    };
-    sesiRepo.upsert(next);
-    setSesi(next);
+  function hapusDraft(soalId: string) {
+    setDrafts(({ [soalId]: _, ...sisa }) => sisa);
+  }
+
+  async function simpan(entries: [string, Draft][]) {
+    setIsSaving(true);
+    let tersimpan = 0;
+    try {
+      for (const [soalId, draft] of entries) {
+        const nomor = sesi!.jawaban.findIndex((j) => j.soalId === soalId) + 1;
+        const skor = draft.skor.trim() === "" ? Number.NaN : Number(draft.skor);
+        if (!(skor >= 0 && skor <= ujian!.poinBenar)) {
+          toast.error(`Pertanyaan ${nomor}: nilai harus berupa angka 0 sampai ${ujian!.poinBenar}.`);
+          continue;
+        }
+        const result = await gradeEssay({
+          sesiId: id,
+          soalId,
+          skor,
+          catatan: draft.catatan,
+          sebelumnya: draft.sebelumnya,
+        });
+        if (result.ok) {
+          tersimpan += 1;
+          hapusDraft(soalId);
+          continue;
+        }
+        toast.error(`Pertanyaan ${nomor}: ${result.error}`);
+        // Selain konflik, kegagalan (login berakhir, koneksi) juga akan menimpa esai berikutnya.
+        if (!result.conflict) break;
+        hapusDraft(soalId);
+        setKonflik((prev) => ({
+          ...prev,
+          [soalId]: `${result.error} Isian Anda tidak disimpan: nilai ${skor}${draft.catatan ? `, catatan "${draft.catatan}"` : ""}.`,
+        }));
+      }
+    } finally {
+      setSesi(sesiRepo.byId(id));
+      setIsSaving(false);
+    }
+    return tersimpan;
   }
 
   async function fillZeroForEmpty() {
-    if (!sesi) return;
-    let changed = false;
-    const nextJawaban = sesi.jawaban.map((j) => {
-      const soal = soalRepo.byId(j.soalId);
-      if (soal?.tipe === "essay" && typeof j.skor !== "number") {
-        if (!j.jawabanEssay || j.jawabanEssay.trim().length === 0) {
-          changed = true;
-          return { ...j, skor: 0, catatanGrader: "Tidak menjawab" };
-        }
-      }
-      return j;
-    });
-    if (changed) {
-      const next = { ...sesi, jawaban: nextJawaban };
-      sesiRepo.upsert(next);
-      setSesi(next);
-      try {
-        await sesiRepo.flush();
-        toast.success("Berhasil memberi nilai 0 pada jawaban kosong.");
-      } catch {
-        toast.error("Gagal menyimpan nilai 0.");
-      }
-    } else {
-      toast.info("Tidak ada jawaban kosong yang belum dinilai.");
+    // Isian yang belum disimpan tetap milik penilai.
+    const kosong = items.filter(({ j }) => !drafts[j.soalId] && typeof j.skor !== "number" && !j.jawabanEssay?.trim());
+    if (kosong.length === 0) {
+      toast.info(adaDraft
+        ? "Tidak ada jawaban kosong lain. Isian yang belum disimpan tidak diubah."
+        : "Tidak ada jawaban kosong yang belum dinilai.");
+      return;
     }
+    const tersimpan = await simpan(
+      kosong.map(({ j }) => [j.soalId, { ...draftAwal(j), skor: "0", catatan: "Tidak menjawab" }]),
+    );
+    if (tersimpan === kosong.length) toast.success("Berhasil memberi nilai 0 pada jawaban kosong.");
   }
 
   async function selesaikan() {
-    if (!sesi) return;
-    setIsSaving(true);
-    try {
-      const final = recomputeSkor(sesi, ujian!);
-      const withMeta = { ...final, gradedAt: Date.now(), gradedBy: me!.id };
-      sesiRepo.upsert(withMeta);
-      setSesi(withMeta);
-      await sesiRepo.flush();
-      toast.success(`Berhasil disimpan. Nilai Akhir: ${withMeta.skorTotal} / ${withMeta.maxSkor}`);
-    } catch (e) {
-      toast.error("Gagal menyimpan nilai");
-    } finally {
-      setIsSaving(false);
+    const entries = Object.entries(drafts);
+    if (entries.length === 0) {
+      toast.info("Tidak ada perubahan nilai untuk disimpan.");
+      return;
     }
+    const tersimpan = await simpan(entries);
+    const terbaru = sesiRepo.byId(id);
+    if (!terbaru || tersimpan === 0) return;
+    if (tersimpan < entries.length) {
+      toast.warning(`${tersimpan} dari ${entries.length} nilai tersimpan.`);
+      return;
+    }
+    const menunggu = esaiBelumDinilai(terbaru);
+    toast.success(
+      menunggu > 0
+        ? `Berhasil disimpan. ${statusNilai(menunggu)}`
+        : `Berhasil disimpan. Nilai Akhir: ${terbaru.skorTotal} / ${terbaru.maxSkor}`,
+    );
   }
 
   return (
@@ -123,6 +171,7 @@ function EvaluasiSesi() {
           
           <button 
             onClick={fillZeroForEmpty} 
+            disabled={isSaving}
             className="inline-flex items-center gap-1.5 text-label font-semibold bg-muted hover:bg-accent text-foreground px-4 py-2 rounded-lg transition-colors border border-border self-start sm:self-auto"
           >
             <AlertTriangle className="h-3.5 w-3.5 text-muted-foreground" />
@@ -134,12 +183,7 @@ function EvaluasiSesi() {
       <div className="space-y-6">
         {items.map(({ j, idx, soal }) => {
           const isGraded = typeof j.skor === 'number';
-          
-          if (!soal) return (
-            <div key={idx} className="flex items-center gap-2 text-destructive text-sm font-semibold p-4 bg-destructive/10 rounded-lg">
-              <AlertTriangle className="h-4 w-4" /> Soal #{idx + 1} tidak ditemukan.
-            </div>
-          );
+          const draft = drafts[j.soalId];
 
           return (
             <div key={idx} className="bg-card border border-border rounded-lg overflow-hidden">
@@ -149,7 +193,11 @@ function EvaluasiSesi() {
                 <span className="text-label font-semibold text-muted-foreground">
                   Pertanyaan {idx + 1}
                 </span>
-                {isGraded ? (
+                {draft ? (
+                  <span className="text-label font-semibold text-warn flex items-center gap-1.5 bg-warn/10 px-2.5 py-1 rounded-md border border-warn/30">
+                    Belum disimpan
+                  </span>
+                ) : isGraded ? (
                   <span className="text-label font-semibold text-primary flex items-center gap-1.5 bg-primary/10 px-2 py-1 rounded-md border border-primary/20">
                     <CheckCircle2 className="h-3.5 w-3.5" /> Dinilai
                   </span>
@@ -184,6 +232,12 @@ function EvaluasiSesi() {
                   </div>
                 </div>
 
+                {konflik[j.soalId] && (
+                  <p role="alert" className="mb-4 flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 p-4 text-sm font-medium text-destructive">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /> {konflik[j.soalId]}
+                  </p>
+                )}
+
                 {/* Grading Controls */}
                 <div className="flex flex-col sm:flex-row gap-4 items-start sm:items-center bg-muted border border-border p-4 rounded-lg">
                   
@@ -195,8 +249,11 @@ function EvaluasiSesi() {
                         type="number"
                         min={0}
                         max={ujian.poinBenar}
-                        value={j.skor ?? ""}
-                        onChange={(e) => setSkor(idx, e.target.value === "" ? undefined : Number(e.target.value), j.catatanGrader ?? "")}
+                        step="any"
+                        aria-label={`Nilai pertanyaan ${idx + 1}`}
+                        disabled={isSaving}
+                        value={draft?.skor ?? j.skor ?? ""}
+                        onChange={(e) => ubahDraft(j, { skor: e.target.value })}
                         placeholder="0"
                         className="w-20 h-10 bg-card border border-border rounded-lg text-sm font-semibold text-foreground text-center pr-2 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all"
                       />
@@ -211,8 +268,10 @@ function EvaluasiSesi() {
                     <span className="text-label font-semibold text-muted-foreground">Catatan</span>
                     <input
                       type="text"
-                      value={j.catatanGrader ?? ""}
-                      onChange={(e) => setSkor(idx, j.skor, e.target.value)}
+                      aria-label={`Catatan pertanyaan ${idx + 1}`}
+                      disabled={isSaving}
+                      value={draft?.catatan ?? j.catatanGrader ?? ""}
+                      onChange={(e) => ubahDraft(j, { catatan: e.target.value })}
                       placeholder="Tambahkan evaluasi (opsional)..."
                       className="flex-1 w-full h-10 bg-card border border-border rounded-lg text-sm text-foreground px-4 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all"
                     />
@@ -231,11 +290,11 @@ function EvaluasiSesi() {
           
           <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-3">
             <div className="text-label font-semibold text-background/70">
-              {totalUngraded === 0 ? "Selesai Dinilai" : `${totalUngraded} Belum Dinilai`}
+              {totalUngraded === 0 ? "Selesai Dinilai" : statusNilai(totalUngraded)}
             </div>
             <div className="hidden sm:block w-1.5 h-1.5 rounded-full bg-background/50"></div>
             <div className="text-sm">
-              <span className="text-background/70">Total:</span> <span className="font-semibold text-lg leading-none">{sesi.skorTotal ?? 0}</span> <span className="text-background/70 font-medium">/ {sesi.maxSkor ?? 0}</span>
+              <span className="text-background/70">{totalUngraded === 0 ? "Total:" : "Sementara:"}</span> <span className="font-semibold text-lg leading-none">{sesi.skorTotal ?? 0}</span> <span className="text-background/70 font-medium">/ {sesi.maxSkor ?? 0}</span>
             </div>
           </div>
           
@@ -253,6 +312,16 @@ function EvaluasiSesi() {
         </div>
 
       </div>
+
+      <ConfirmDialog
+        open={blocker.status === "blocked"}
+        onOpenChange={(open) => !open && blocker.reset?.()}
+        title="Tinggalkan halaman?"
+        description="Ada nilai yang belum disimpan. Bila Anda keluar, isian tersebut hilang."
+        confirmLabel="Keluar tanpa menyimpan"
+        destructive={true}
+        onConfirm={() => blocker.proceed?.()}
+      />
     </div>
   );
 }

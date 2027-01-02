@@ -7,6 +7,7 @@ import {
   ujianRepo,
   sesiRepo,
   configRepo,
+  esaiBelumDinilai,
 } from "@/lib/cbt/repos";
 import { canAccessAdminPath } from "./admin";
 import { Button } from "@/components/ui/button";
@@ -58,7 +59,6 @@ function CommandCenter() {
   const upcomingExams = upcoming.slice(0, 4);
   // Same outstanding-work rule as /admin/evaluasi: finished sessions with an
   // essay answer that has no numeric score yet.
-  const essaySoalIds = new Set(soalList.filter((s) => s.tipe === "essay").map((s) => s.id));
   const visibleUjianIds = new Set(semuaUjian.map((u) => u.id));
   const ujianMenungguNilai = new Set(
     sesiRepo
@@ -67,7 +67,7 @@ function CommandCenter() {
         (s) =>
           s.status === "selesai" &&
           visibleUjianIds.has(s.ujianId) &&
-          s.jawaban.some((j) => essaySoalIds.has(j.soalId) && typeof j.skor !== "number"),
+          esaiBelumDinilai(s) > 0,
       )
       .map((s) => s.ujianId),
   ).size;

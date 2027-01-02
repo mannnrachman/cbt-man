@@ -1,5 +1,7 @@
 import { createFileRoute, Link, useParams } from "@tanstack/react-router";
-import { ujianRepo, sesiRepo, usersRepo } from "@/lib/cbt/repos";
+import { ujianRepo, sesiRepo, usersRepo, esaiBelumDinilai } from "@/lib/cbt/repos";
+import { statusNilai, urutkanPeringkat } from "@/lib/cbt/scoring";
+import { StatusBadge } from "@/components/cbt/StatusBadge";
 import { Card, CardContent } from "@/components/ui/card";
 import { Trophy } from "lucide-react";
 
@@ -11,13 +13,11 @@ function Leaderboard() {
   const { id } = useParams({ from: "/_authenticated/admin/leaderboard/$id" });
   const ujian = ujianRepo.byId(id);
   if (!ujian) return <div>Tidak ditemukan</div>;
-  const sesis = sesiRepo.all()
-    .filter((s) => s.ujianId === id && s.status === "selesai")
-    .sort((a, b) => {
-      const da = (b.skorTotal ?? 0) - (a.skorTotal ?? 0);
-      if (da !== 0) return da;
-      return (a.selesaiAt ?? 0) - (a.mulaiAt ?? 0) - ((b.selesaiAt ?? 0) - (b.mulaiAt ?? 0));
-    });
+  const sesis = urutkanPeringkat(
+    sesiRepo.all()
+      .filter((s) => s.ujianId === id && s.status === "selesai")
+      .map((s) => ({ ...s, menunggu: esaiBelumDinilai(s) })),
+  );
   const users = usersRepo.all();
 
   return (
@@ -36,9 +36,12 @@ function Leaderboard() {
               const mm = Math.floor(dur / 60), ss = dur % 60;
               return (
                 <tr key={s.id} className="border-b last:border-0">
-                  <td className="p-3 font-semibold">{i === 0 ? "🥇" : i === 1 ? "🥈" : i === 2 ? "🥉" : i + 1}</td>
+                  <td className="p-3 font-semibold">{s.menunggu > 0 ? "–" : i === 0 ? "🥇" : i === 1 ? "🥈" : i === 2 ? "🥉" : i + 1}</td>
                   <td className="p-3">{u?.namaLengkap}</td>
-                  <td className="p-3 font-medium">{s.skorTotal} / {s.maxSkor}</td>
+                  <td className="p-3 font-medium">
+                    {s.skorTotal} / {s.maxSkor}
+                    {s.menunggu > 0 && <StatusBadge tone="warn" className="ml-2">{statusNilai(s.menunggu)}</StatusBadge>}
+                  </td>
                   <td className="p-3 text-label">{mm}m {ss}s</td>
                 </tr>
               );

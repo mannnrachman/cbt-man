@@ -1,9 +1,10 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
 import { useState } from "react";
-import { sesiRepo, ujianRepo, soalRepo, mataKuliahRepo } from "@/lib/cbt/repos";
+import { sesiRepo, ujianRepo, mataKuliahRepo, soalUntukSesi } from "@/lib/cbt/repos";
 import { useAuthStore } from "@/lib/cbt/auth-store";
 import { visibleUjians } from "@/lib/cbt/access";
+import { esaiSesi } from "@/lib/cbt/scoring";
 import { AdminPage, AdminPageHeader } from "@/components/cbt/AdminPage";
 import { ClipboardCheck, Calendar, BookOpen, ChevronRight, CheckCircle2, Search } from "lucide-react";
 import { Input } from "@/components/ui/input";
@@ -33,14 +34,12 @@ function EvaluasiList() {
   const visibleIds = new Set(visibleUjians(user).map((u) => u.id));
   const sesis = sesiRepo.all().filter((s) => s.status === "selesai" && visibleIds.has(s.ujianId));
   const ujians = ujianRepo.all();
-  const soals = soalRepo.all();
   const mks = mataKuliahRepo.all();
   const items = (() => {
-    const soalSet = new Set(soals.filter((s) => s.tipe === "essay").map((s) => s.id));
     const ujianMap = new Map<string, { ujian: any, mk: any, totalSesi: number, belumSesi: number, totalEssay: number, belumEssay: number }>();
 
     sesis.forEach(s => {
-      const essays = s.jawaban.filter((j) => soalSet.has(j.soalId));
+      const essays = esaiSesi(s, soalUntukSesi(s));
       if (essays.length === 0) return;
 
       const belumCount = essays.filter((j) => typeof j.skor !== "number").length;
