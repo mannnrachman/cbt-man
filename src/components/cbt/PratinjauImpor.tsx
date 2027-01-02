@@ -1,17 +1,23 @@
 import { useEffect, useMemo, useState } from "react";
 import { Check, Loader2 } from "lucide-react";
 import { toast } from "sonner";
+import { RichView } from "@/components/cbt/RichEditor";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { angka, MAKS_SOAL_IMPOR } from "@/lib/cbt/batas";
 import { muatSoalTopik } from "@/lib/cbt/detail";
 import { tandaiGanda, type BarisImpor } from "@/lib/cbt/impor-soal";
 import { imporSoal } from "@/lib/cbt/repos";
-import { plainText } from "@/lib/cbt/sanitize";
 import type { Soal } from "@/lib/cbt/types";
 
 const kunci = (soal: Soal) =>
   soal.jawaban.flatMap((item, i) => (item.benar ? [String.fromCharCode(65 + i)] : [])).join(", ");
+
+/** Tepat seperti yang akan disimpan, dalam satu tampilan agar seribu soal tetap ringan. */
+const isiSoal = ({ detail, jawaban, pembahasan }: Soal) =>
+  detail +
+  (jawaban.length > 0 ? `<ol class="mt-1 list-[upper-alpha] pl-5 font-normal">${jawaban.map((item) => `<li>${item.detail}</li>`).join("")}</ol>` : "") +
+  (pembahasan ? `<div class="mt-1 font-normal text-muted-foreground">Pembahasan: ${pembahasan}</div>` : "");
 
 /** Hasil baca file impor: semua masalah terlihat sebelum disimpan, dan yang disimpan masuk sekaligus. */
 export function PratinjauImpor({
@@ -126,7 +132,7 @@ export function PratinjauImpor({
               {tampil.map(({ soal, nomor, valid: boleh, error }) => (
                 <tr key={soal.id} className="hover:bg-accent transition-colors">
                   <td className="p-3 text-center font-mono font-medium text-muted-foreground">{nomor}</td>
-                  <td className="p-3 max-w-md font-medium text-foreground truncate">{plainText(soal.detail) || "-"}</td>
+                  <td className="p-3 max-w-md font-medium text-foreground"><RichView html={isiSoal(soal) || "-"} className="break-words [&_img]:max-h-24" /></td>
                   <td className="p-3 font-semibold text-muted-foreground">{soal.tipe}</td>
                   <td className="p-3 capitalize">{soal.kesulitan}</td>
                   <td className="p-3 font-mono">{soal.jawaban.length} opsi{kunci(soal) && ` · ${kunci(soal)}`}</td>

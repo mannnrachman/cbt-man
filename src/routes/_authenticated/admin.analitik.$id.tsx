@@ -355,7 +355,10 @@ function DaftarPesertaTab({ ujian, sesis }: { ujian: Ujian, sesis: SesiRingkas[]
                         {isEssay && (
                           <div className="mt-3 rounded-lg bg-muted/40 border p-3 text-sm space-y-1">
                             <div className="text-label font-semibold text-muted-foreground mb-2">Jawaban Peserta:</div>
-                            <div className="prose prose-sm max-w-none bg-background p-3 rounded border"><RichView html={j.jawabanEssay || "<em>(kosong)</em>"} /></div>
+                            {/* Teks biasa dari peserta, bukan HTML. */}
+                            <div className="bg-background p-3 rounded border">
+                              {j.jawabanEssay?.trim() ? <p className="whitespace-pre-wrap break-words">{j.jawabanEssay}</p> : <em>(kosong)</em>}
+                            </div>
                           </div>
                         )}
                         {!isEssay && (

@@ -23,9 +23,12 @@ export function masalahSoal(soal: Pick<Soal, "detail" | "pembahasan" | "tipe" | 
   return kunci && `Soal ${kunci}`;
 }
 
+/** "&" dan ">" dapat tersimpan dengan dua penulisan HTML yang tampilannya sama. */
+const samakan = (html: string) => html.replace(/&gt;/g, ">").replace(/&amp;(?!#?\w+;)/g, "&");
+
 /** Dua soal dengan kunci isi yang sama adalah soal yang sama, walaupun ID-nya berbeda. */
 export const kunciIsi = (soal: Pick<Soal, "detail" | "tipe" | "jawaban">) =>
-  JSON.stringify([soal.detail, soal.tipe, soal.jawaban.map((item) => [item.detail, item.benar]).sort()]);
+  JSON.stringify([samakan(soal.detail), soal.tipe, soal.jawaban.map((item) => [samakan(item.detail), item.benar]).sort()]);
 
 /** Tandai soal yang berulang di file, atau yang sudah ada di topik tujuan dari impor sebelumnya. */
 export function tandaiGanda(baris: BarisImpor[], diTopik: Soal[]): BarisImpor[] {

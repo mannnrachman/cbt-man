@@ -63,6 +63,11 @@ Format ini mengikuti prinsip [Keep a Changelog](https://keepachangelog.com/id/1.
 - **Perlu dicek:** sakelar menu Hasil dan Laporan kini benar-benar membuka dan menutup halaman analitik, juga di server. Role yang sakelarnya mati akan kehilangan halaman itu. Tautan Hasil Ujian, Rekap Nilai, Analisis Butir Soal, dan Import Word ditambahkan.
 - Panjang esai, isi soal, jenis dan total unggahan, serta ukuran permintaan dibatasi di server. Sisa penyimpanan tampil di File Manager dan peringatan muncul sebelum penuh. Batas totalnya `UPLOAD_MAX_TOTAL_MB`.
 - Galat internal tidak lagi tampil ke pengguna; yang muncul pesan umum dengan kode rujukan untuk log server.
+- Jawaban esai pada Lembar Koreksi tampil utuh sebagai teks beserta baris barunya; sebelumnya bagian setelah tanda `<` dapat hilang dari layar. Jawaban yang tersimpan tidak pernah berubah.
+- Impor soal Word dan Excel mempertahankan tanda `<` seperti pada `x<y`. Word juga membaca pangkat dan indeks, menampilkan tag seperti `<b>` apa adanya, dan tidak lagi menyimpan judul atau petunjuk di awal dokumen sebagai soal esai. Tanggal pendek Excel dibaca dengan urutan hari/bulan/tahun. Pratinjau menampilkan soal, pilihan, dan pembahasan persis seperti yang akan disimpan. Soal yang diimpor sebelumnya perlu diperiksa bila memuat tanda `<` atau pangkat.
+- Rumus yang memuat `<`, `>`, atau pemisah kolom matriks `&` kini tampil sebagai rumus, bukan sebagai galat.
+- Daya pembeda hanya dihitung dari peserta yang esainya sudah selesai dinilai dan memerlukan sedikitnya enam peserta. Halaman dan ekspor menyebut jumlah peserta yang belum ikut.
+- Dashboard hanya menghitung ujian yang sudah terbit sebagai berlangsung atau mendatang. Draft tetap ada di Paket Ujian.
 - Impor soal Excel, Word, dan JSON tersimpan seluruhnya atau tidak sama sekali, menampilkan setiap masalah beserta nomornya, dan tidak menggandakan soal saat diulang. Impor Word kembali membaca pilihan dan kunci jawaban.
 - Modul, topik, dan ujian baru langsung tampil dan dapat dipakai tanpa memuat ulang halaman. Admin Jurusan dengan beberapa mata kuliah memilih mata kuliahnya saat membuat ujian.
 - Panel staf tetap terbuka normal pada ribuan sesi ujian; salinan soal dan jawaban hanya diambil saat halaman membutuhkannya.

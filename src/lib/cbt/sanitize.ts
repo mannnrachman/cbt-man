@@ -79,6 +79,36 @@ export function sanitizeHtml(html: string): string {
   });
 }
 
+/** Plain text as rich-text content: every character shows as it was typed. */
+export const teksKeHtml = (teks: string) =>
+  teks.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+const TAG_IMPOR = new RegExp(
+  `<(/?)(${ALLOWED_TAGS.join("|")})((?:\\s+[a-z][\\w-]*\\s*=\\s*(?:"[^"]*"|'[^']*'|[^\\s"'<>]+))*)\\s*/?>|<`,
+  "gi",
+);
+
+/**
+ * Isi sel Excel boleh teks biasa atau HTML. Hanya tag yang utuh dan berpasangan dibaca sebagai format;
+ * tanda "<" lain, misalnya pada "x<y" atau "fungsi tag <b>", tetap teks.
+ */
+export function htmlImpor(isi: string): string {
+  const selisih = new Map<string, number>();
+  for (const [, tutup, tag] of isi.matchAll(TAG_IMPOR)) {
+    if (tag) selisih.set(tag.toLowerCase(), (selisih.get(tag.toLowerCase()) ?? 0) + (tutup ? -1 : 1));
+  }
+  const ada = (...tag: string[]) => tag.some((item) => selisih.has(item));
+  const format = (tag: string, atribut: string) => {
+    if (tag === "br") return true;
+    if (tag === "img") return /\ssrc\s*=/i.test(atribut);
+    if (tag === "li") return ada("ul", "ol");
+    if (/^(thead|tbody|tr|td|th)$/.test(tag)) return ada("table");
+    return selisih.get(tag) === 0;
+  };
+  return isi.replace(TAG_IMPOR, (utuh: string, _tutup?: string, tag?: string, atribut = "") =>
+    tag && format(tag.toLowerCase(), atribut) ? utuh : `&lt;${utuh.slice(1)}`);
+}
+
 /** Question content as it may be stored: every rich-text field sanitized. */
 export function sanitizeSoal<T extends Pick<Soal, "detail" | "pembahasan" | "jawaban">>(soal: T): T {
   return {

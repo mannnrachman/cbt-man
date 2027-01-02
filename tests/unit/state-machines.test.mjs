@@ -29,6 +29,7 @@ import {
   AUTH_INITIAL_PHASE,
   nextRequestState,
 } from "../../src/lib/cbt/state-machines.ts";
+import { jadwalTerbit } from "../../src/lib/cbt/availability.ts";
 
 const NOW = 1_800_000_000_000; // fixed epoch for deterministic window tests
 
@@ -78,6 +79,17 @@ test("exam availability machine covers open/upcoming/active/ended", () => {
   assert.equal(isExamStartable("open"), true);
   assert.equal(isExamStartable("upcoming"), false);
   assert.equal(isExamStartable("ended"), false);
+});
+
+test("the dashboard schedule lists published exams only, next one first", () => {
+  const ujian = (id, status, beginAt, endAt) => ({ id, status, beginAt, endAt });
+  const { berlangsung, mendatang } = jadwalTerbit([
+    ujian("draft-kini", "draft", NOW - 1, NOW + 1), ujian("kini", "published", NOW - 1, NOW + 1),
+    ujian("nanti", "published", NOW + 9, NOW + 10), ujian("segera", "published", NOW + 5, NOW + 10),
+    ujian("draft-nanti", "draft", NOW + 5, NOW + 10), ujian("lewat", "published", NOW - 2, NOW - 1),
+    ujian("tanpa-jadwal", "published"),
+  ], NOW);
+  assert.deepEqual([berlangsung, mendatang].map((daftar) => daftar.map((u) => u.id)), [["kini"], ["segera", "nanti"]]);
 });
 
 test("participant exam view is the composite of session status over availability", () => {
