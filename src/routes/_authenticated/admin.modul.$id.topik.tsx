@@ -1,6 +1,6 @@
 import { createFileRoute, Link, useParams } from "@tanstack/react-router";
 import { useState } from "react";
-import { modulRepo, topikRepo, soalRepo } from "@/lib/cbt/repos";
+import { hydrateRepos, modulRepo, topikRepo, soalRepo } from "@/lib/cbt/repos";
 import { uid } from "@/lib/cbt/storage";
 import type { Topik } from "@/lib/cbt/types";
 import { Button } from "@/components/ui/button";
@@ -41,19 +41,28 @@ function TopikPage() {
     </div>
   );
 
-  function add() {
+  /** Tunggu server; bila ditolak, pesannya sudah ditampilkan repo dan daftar dikembalikan. */
+  async function finish(success: string) {
+    const { ok } = await topikRepo.flush();
+    if (!ok) await hydrateRepos().catch(() => undefined);
+    setTopiks(filterMine(topikRepo.all()));
+    if (ok) toast.success(success);
+    return ok;
+  }
+
+  async function add() {
     if (!canEdit) return;
     if (!nama.trim()) return;
     topikRepo.upsert({ id: uid("t_"), modulId, nama: nama.trim() });
-    setNama(""); setTopiks(filterMine(topikRepo.all())); toast.success("Topik ditambahkan");
+    if (await finish("Topik ditambahkan")) setNama("");
   }
 
   async function remove(id: string) {
     if (!canEdit) return;
     if (soalRepo.all().some((s) => s.topikId === id)) { toast.error("Hapus soal di topik ini dulu"); return; }
     if (!(await confirm({ title: "Hapus topik", description: "Hapus topik?", confirmLabel: "Hapus" }))) return;
-    topikRepo.remove(id); setTopiks(filterMine(topikRepo.all()));
-    toast.success("Topik dihapus");
+    topikRepo.remove(id);
+    await finish("Topik dihapus");
   }
 
   function openEdit(t: Topik) {
@@ -62,12 +71,10 @@ function TopikPage() {
     setEditDialogOpen(true);
   }
 
-  function saveEdit() {
+  async function saveEdit() {
     if (!editingTopik || !editNama.trim()) return;
     topikRepo.upsert({ ...editingTopik, nama: editNama.trim() });
-    setTopiks(filterMine(topikRepo.all()));
-    toast.success("Nama topik diperbarui");
-    setEditDialogOpen(false);
+    if (await finish("Nama topik diperbarui")) setEditDialogOpen(false);
   }
 
   return (

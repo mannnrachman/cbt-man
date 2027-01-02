@@ -45,6 +45,12 @@ Format ini mengikuti prinsip [Keep a Changelog](https://keepachangelog.com/id/1.
 
 ### Fixed
 
+- Soal dan kunci ujian yang sudah terbit hanya dapat dikoreksi sebelum ujian mulai. Selama ujian berjalan bank soalnya terkunci, dan nilai pilihan ganda tidak pernah dihitung ulang setelah ujian. Perubahan kunci dicatat di audit log beserta kunci lama dan barunya.
+- Kunci, pembahasan, dan nilai baru terbuka setelah ujian berakhir dan tidak ada peserta yang masih mengerjakan.
+- Ujian yang sudah memiliki hasil peserta tidak dapat dihapus.
+- Isi soal dan deskripsi ujian dibersihkan di editor, saat disimpan, diimpor, dan dipulihkan dari backup.
+- Data modul, topik, soal, ujian, dan token diperiksa dengan skema ketat; kolom yang tidak dikenal ditolak.
+- Poin dan kunci jawaban diperiksa sebelum ujian terbit, dan total nilai dibulatkan dua desimal.
 - Dua penilai dapat menilai sesi yang sama tanpa saling menghapus nilai. Penilaian yang sudah berubah ditolak dan nilai terbarunya ditampilkan.
 - Nilai esai dibatasi 0 sampai poin soal di server, dan pesan berhasil hanya muncul setelah server menyimpan. Nilai kini disimpan dengan tombol "Simpan Nilai", bukan setiap ketikan.
 - Esai tetap muncul dan dapat dinilai walaupun soalnya sudah diubah atau dihapus dari bank soal.

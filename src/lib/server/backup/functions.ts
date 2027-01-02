@@ -17,6 +17,7 @@ import type { User, UnitAkademik, MataKuliah, PenawaranMataKuliah, Modul, Topik,
 import { stringifyJson, toBigInt } from "../db/json";
 import { adminSnapshot, loadSnapshotRows } from "../repos/snapshot";
 import { mapUser } from "../repos/mappers";
+import { sanitizeHtml, sanitizeSoal } from "@/lib/cbt/sanitize";
 
 // Current and historical hashPassword use 100,000 iterations; accept lower legacy counts without unbounded verification work.
 const credentialSchema = z.string().regex(/^pbkdf2\$[1-9][0-9]*\$[A-Za-z0-9+/]{22}==\$[A-Za-z0-9+/]{43}=$/)
@@ -71,6 +72,9 @@ export const importBackupServer = createServerFn({ method: "POST" })
 			details: JSON.stringify({ phase: "attempt", users: data.users.length, soal: data.soal.length, ujian: data.ujian.length }),
 		});
 		if (!audit.ok) return { ok: false as const, error: audit.error };
+		// Before the transaction: cleaning a large bank must not use up its time limit.
+		data.soal = (data.soal as Soal[]).map(sanitizeSoal);
+		data.ujian = (data.ujian as Ujian[]).map((item) => ({ ...item, deskripsi: sanitizeHtml(item.deskripsi) }));
 		const restore = async () => {
 			const plan = data.files ? await stageFileRestore(data.files) : undefined;
 			try {

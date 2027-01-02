@@ -18,6 +18,8 @@ import {
   tokenState,
   isTokenClaimableBy,
   canRevealResult,
+  canRevealScore,
+  isResultReleased,
   examScreenPhase,
   nextSaveTracker,
   SAVE_INITIAL,
@@ -132,6 +134,23 @@ test("result reveal requires a finished session plus explicit exam opt-in", () =
   assert.equal(canRevealResult({ status: "selesai" }, { showResult: true, showResultDetail: false }), false);
   assert.equal(canRevealResult({ status: "selesai" }, { showResult: false, showResultDetail: true }), false);
   assert.equal(canRevealResult({ status: "selesai" }, undefined), false);
+});
+
+test("results are released only after the exam ended and nobody is still working", () => {
+  const exam = { showResult: true, showResultDetail: true, endAt: NOW };
+  for (const reveal of [canRevealResult, canRevealScore]) {
+    assert.equal(reveal({ status: "selesai" }, exam, NOW), false, "the last moment still accepts a submit");
+    assert.equal(reveal({ status: "selesai" }, exam, NOW + 1), true);
+  }
+  assert.equal(canRevealScore({ status: "selesai" }, { ...exam, showResultDetail: false }, NOW + 1), true);
+
+  const running = (endsAt) => [{ status: "selesai" }, { status: "sedang", endsAt }];
+  assert.equal(isResultReleased({ endAt: NOW }, [], NOW), false);
+  assert.equal(isResultReleased({ endAt: NOW }, [], NOW + 1), true);
+  assert.equal(isResultReleased({ endAt: NOW }, running(NOW + 60_000), NOW + 1), false, "a longer personal deadline");
+  assert.equal(isResultReleased({}, running(NOW), NOW + 30_000), false, "a final submit may still arrive");
+  assert.equal(isResultReleased({}, running(NOW), NOW + 30_001), true, "an abandoned session does not block results");
+  assert.equal(isResultReleased({}, running(undefined), NOW), false);
 });
 
 test("exam screen phase preserves the kerjakan render order", () => {

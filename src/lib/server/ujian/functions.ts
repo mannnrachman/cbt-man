@@ -19,6 +19,9 @@ import { requireAuditLog, writeAuditLog } from "../db/audit";
 import { Prisma } from "@prisma/client";
 import { stringifyJson, toBigInt, parseJson } from "../db/json";
 import { mapToken, mapUjian, parseRoleAccess } from "../repos/mappers";
+import { parsePayload, tokenWriteSchema, ujianColumns, ujianWriteSchema } from "../repos/write-schemas";
+import { plainText } from "@/lib/cbt/sanitize";
+import { getKeyError } from "@/lib/cbt/scoring";
 import { uid } from "../db/id.server";
 import { randomBytes } from "node:crypto";
 import { checkRateLimit, clearRateLimit } from "@/lib/cbt/rate-limit";
@@ -44,6 +47,9 @@ async function getPublishError(item: Ujian, db: any = prisma): Promise<string | 
 	if (item.status !== "draft") return "Paket ujian sudah dipublikasikan.";
 	await validateExamAudience(item, db);
 	if (item.topicSets.length === 0) return "Tambahkan minimal satu sumber soal.";
+	if (!(item.poinBenar > 0)) return "Poin benar harus lebih dari 0.";
+	if (!(item.poinSalah <= 0)) return "Poin salah harus 0 atau negatif, misalnya -1.";
+	if (!(item.poinKosong < item.poinBenar)) return "Poin kosong harus lebih kecil dari poin benar.";
 	if (item.beginAt === undefined || item.endAt === undefined) return "Atur waktu mulai dan selesai.";
 	if (item.endAt <= item.beginAt) return "Waktu selesai harus setelah waktu mulai.";
 	if (!item.penawaranId) return "Pilih kelas mata kuliah.";
@@ -56,7 +62,7 @@ async function getPublishError(item: Ujian, db: any = prisma): Promise<string | 
 	if (new Set(topikIds).size !== topikIds.length) return "Topik sumber soal tidak boleh duplikat.";
 	const topiks: any[] = await db.topik.findMany({
 		where: { id: { in: topikIds } },
-		include: { modul: true, soal: true },
+		include: { modul: true, soal: { include: { jawaban: true }, orderBy: { createdAt: "asc" } } },
 	});
 	const topikById = new Map(topiks.map((topik) => [topik.id, topik]));
 	for (const set of item.topicSets) {
@@ -71,6 +77,12 @@ async function getPublishError(item: Ujian, db: any = prisma): Promise<string | 
 			(!set.tipe || soal.tipe === set.tipe) && (!set.kesulitan || soal.kesulitan === set.kesulitan),
 		);
 		if (pool.length < set.jumlah) return `Soal pada topik "${topik.nama}" belum mencukupi.`;
+		for (const soal of pool) {
+			const error = getKeyError(soal);
+			if (!error) continue;
+			const teks = plainText(soal.detail).slice(0, 80);
+			return `Soal nomor ${topik.soal.indexOf(soal) + 1} pada topik "${topik.nama}"${teks ? ` ("${teks}")` : ""} ${error}.`;
+		}
 	}
 	return null;
 }
@@ -116,7 +128,8 @@ export const mutateUjianServer = createServerFn({ method: "POST" })
 			const caller = await requireCaller();
 			if (!caller) return { ok: false as const, error: "Forbidden" };
 			
-			const { action, payload } = data;
+			const { action } = data;
+			const payload = parsePayload("ujian", ujianWriteSchema, action, data.payload);
 			
 			if (isExamManagerRole(caller.role)) {
 				if (!(await operatorHasNav(caller, "ujian")))
@@ -151,9 +164,22 @@ export const mutateUjianServer = createServerFn({ method: "POST" })
 					if (error) throw new Error(error);
 					const updated = await tx.ujian.updateMany({ where: { id: row.id, status: "draft" }, data: { status: "published" } });
 					if (updated.count !== 1) throw new Error("Paket ujian sudah dipublikasikan.");
-				} else if (action === "remove")
-					await tx.ujian.delete({ where: { id: String(payload.id) } });
-				else if (action === "bulkSet") {
+				} else if (action === "remove") {
+					// Deleting an exam cascades to its sessions, so the results must be gone first.
+					const deleted = await tx.ujian.deleteMany({ where: { id: payload.id, sesi: { none: {} } } });
+					if (deleted.count !== 1) {
+						const jumlah = await tx.sesiUjian.count({ where: { ujianId: payload.id } });
+						if (jumlah === 0) throw new Error("Ujian tidak ditemukan.");
+						const berjalan = await tx.sesiUjian.count({ where: { ujianId: payload.id, status: "sedang" } });
+						throw new Error(
+							`Ujian ini memiliki ${jumlah} hasil peserta${berjalan ? ` (${berjalan} masih sedang dikerjakan)` : ""}, ` +
+							"jadi tidak dapat dihapus. Simpan ujian ini sebagai arsip nilai.",
+						);
+					}
+				} else if (action === "bulkSet") {
+					if (await tx.sesiUjian.count() > 0) {
+						throw new Error("Daftar ujian tidak dapat diganti karena masih ada hasil peserta.");
+					}
 					for (const item of payload as Ujian[]) {
 						await validateExamAudience(item, tx);
 					}
@@ -161,11 +187,10 @@ export const mutateUjianServer = createServerFn({ method: "POST" })
 					for (const item of payload as Ujian[]) {
 						await tx.ujian.create({
 							data: {
-								...item,
-								beginAt: toBigInt(item.beginAt),
-								endAt: toBigInt(item.endAt),
-								groupIds: stringifyJson(item.groupIds),
-								topicSets: stringifyJson(item.topicSets),
+								id: item.id,
+								...ujianColumns(item),
+								status: item.status,
+								createdBy: item.createdBy,
 								createdAt: BigInt(item.createdAt),
 							},
 						});
@@ -189,31 +214,7 @@ export const mutateUjianServer = createServerFn({ method: "POST" })
 					if (existing && await tx.sesiUjian.count({ where: { ujianId: item.id } }) > 0) {
 						throw new Error("Paket tidak dapat diubah karena sudah memiliki sesi peserta.");
 					}
-					const writeData = {
-						nama: item.nama,
-						deskripsi: item.deskripsi,
-						durasiMenit: item.durasiMenit,
-						poinBenar: item.poinBenar,
-						poinSalah: item.poinSalah,
-						poinKosong: item.poinKosong,
-						beginAt: toBigInt(item.beginAt),
-						endAt: toBigInt(item.endAt),
-						tokenAktif: item.tokenAktif,
-						ipRange: item.ipRange,
-						groupIds: stringifyJson(item.groupIds),
-						mataKuliahId: item.mataKuliahId ?? null,
-						semesterId: item.semesterId ?? null,
-						penawaranId: item.penawaranId ?? null,
-						topicSets: stringifyJson(item.topicSets),
-						showResult: item.showResult,
-						showResultDetail: item.showResultDetail,
-						fullscreenWajib: item.fullscreenWajib,
-						maxPindahTab: item.maxPindahTab,
-						blokirShortcut: item.blokirShortcut,
-						mode: item.mode,
-						allowCalculator: item.allowCalculator,
-						allowNilaiNormal: item.allowNilaiNormal,
-					};
+					const writeData = ujianColumns(item);
 					if (existing) {
 						const updated = await tx.ujian.updateMany({ where: { id: item.id, status: "draft" }, data: writeData });
 						if (updated.count !== 1) throw new Error("Paket ujian sudah dipublikasikan atau tidak ditemukan.");
@@ -318,22 +319,21 @@ export const mutateTokenServer = createServerFn({ method: "POST" })
 			const caller = await requireCaller();
 			if (!caller) return { ok: false as const, error: "Forbidden" };
 			
-			const { action, payload } = data;
+			const { action } = data;
+			const payload = parsePayload("token", tokenWriteSchema, action, data.payload);
 			
 			if (isExamManagerRole(caller.role)) {
 				if (!(await operatorHasNav(caller, "ujian")))
 					return { ok: false as const, error: "Forbidden" };
-				const id = action === "remove" ? undefined : (payload as TokenUjian).ujianId;
-				if (id) {
-					if (!(await operatorCanTouchUjian(caller, id))) return { ok: false as const, error: "Forbidden" };
-				} else {
-					const existing = await prisma.tokenUjian.findUnique({
-						where: { id: String((payload as { id?: string }).id ?? "") },
-						select: { ujianId: true },
-					});
-					if (!existing || !(await operatorCanTouchUjian(caller, existing.ujianId))) {
-						return { ok: false as const, error: "Forbidden" };
-					}
+				const existing = await prisma.tokenUjian.findUnique({
+					where: { id: payload.id },
+					select: { ujianId: true },
+				});
+				if (action === "remove" ? !existing : !(await operatorCanTouchUjian(caller, payload.ujianId))) {
+					return { ok: false as const, error: "Forbidden" };
+				}
+				if (existing && !(await operatorCanTouchUjian(caller, existing.ujianId))) {
+					return { ok: false as const, error: "Forbidden" };
 				}
 			} else if (caller.role !== "super_admin") {
 				return { ok: false as const, error: "Forbidden" };
@@ -353,9 +353,12 @@ export const mutateTokenServer = createServerFn({ method: "POST" })
 					await tx.tokenUjian.deleteMany();
 					await tx.tokenUjian.createMany({
 						data: (payload as TokenUjian[]).map((item) => ({
-							...item,
+							id: item.id,
+							ujianId: item.ujianId,
+							kode: item.kode,
 							dipakaiOleh: item.dipakaiOleh ?? null,
 							dipakaiAt: toBigInt(item.dipakaiAt),
+							expireAt: toBigInt(item.expireAt),
 						})),
 					});
 				} else {

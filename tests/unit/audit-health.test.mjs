@@ -71,6 +71,7 @@ test("restore and reset roll back when their completion audit fails", async () =
       } },
       "../db/json": { stringifyJson: JSON.stringify },
       "../repos/snapshot": {},
+      "@/lib/cbt/sanitize": { sanitizeHtml: (html) => html, sanitizeSoal: (soal) => soal },
       "../repos/mappers": {},
       "../files/functions": {
         fileBackupSchema: z.object({}),
@@ -131,6 +132,7 @@ test("file read locks can overlap while writes stay exclusive", async () => {
     "@/lib/server/db/auth": { pesertaCanTouchUjian: async () => false },
     "@/lib/cbt/roles": {},
     "@/lib/server/repos/mappers": {},
+    "@/lib/server/repos/snapshot": {},
   });
   let overlapping = 0;
   let maxOverlap = 0;

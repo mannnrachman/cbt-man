@@ -131,8 +131,10 @@ export function RichEditor({
   const [pickerOpen, setPickerOpen] = useState(false);
 
   useEffect(() => {
-    if (ref.current && ref.current.innerHTML !== (value || "")) {
-      ref.current.innerHTML = value || "";
+    // Stored content may come from another author or an import; never run it here.
+    const safe = sanitizeHtml(value);
+    if (ref.current && ref.current.innerHTML !== safe) {
+      ref.current.innerHTML = safe;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

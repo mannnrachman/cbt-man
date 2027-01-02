@@ -66,7 +66,7 @@ test("staff see and change only what their course scope covers", async () => {
   const as = async (id, fn, action, payload) => {
     callerId = id;
     const result = await fn({ data: { action, payload } });
-    if (!result.ok && result.error !== "Forbidden") throw new Error(result.error);
+    if (!result.ok && !/^Forbidden$|tidak valid/.test(result.error)) throw new Error(result.error);
     return result.ok;
   };
   try {

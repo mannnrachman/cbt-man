@@ -17,6 +17,15 @@ export function jawabanBenar(soal: Soal, jawabanIds: string[]): boolean {
   );
 }
 
+/** Why an objective question cannot be graded, or null. */
+export function getKeyError(soal: { tipe: string; jawaban: { benar: boolean }[] }): string | null {
+  if (soal.tipe === "essay") return null;
+  if (soal.jawaban.length < 2) return "harus punya minimal dua pilihan jawaban";
+  const benar = soal.jawaban.filter((item) => item.benar).length;
+  if (soal.tipe === "multi") return benar > 0 ? null : "harus punya minimal satu kunci jawaban";
+  return benar === 1 ? null : "harus punya tepat satu kunci jawaban";
+}
+
 type CariSoal = (soalId: string) => Soal | undefined;
 
 /** Soal seperti saat dikerjakan peserta. Bank hanya untuk sesi lama yang belum punya salinan. */
@@ -117,7 +126,7 @@ export function gradeAnswers(
     }
   }
 
-  return { jawaban: jawabanGraded, skorTotal: total, maxSkor };
+  return { jawaban: jawabanGraded, skorTotal: Math.round(total * 100) / 100, maxSkor: Math.round(maxSkor * 100) / 100 };
 }
 
 /**

@@ -12,6 +12,7 @@
 // styles and break formula rendering.
 
 import DOMPurify from "isomorphic-dompurify";
+import type { Soal } from "./types";
 
 // Explicit allowlist. We permit the formatting the editor can produce
 // (text styling, lists, tables, links, images) and nothing that can execute.
@@ -54,19 +55,48 @@ const ALLOWED_TAGS = [
 
 const ALLOWED_ATTR = ["href", "src", "alt", "title", "class", "colspan", "rowspan"];
 
+// DOMPurify's default policy plus `file://<id>`, the File Manager reference that
+// stored content must keep. Do NOT add `data:` here: DOMPurify already permits it
+// ONLY on its built-in DATA_URI_TAGS (img/audio/video/...), which is what file://
+// images rewritten to data: URLs need. Adding it globally would also re-enable
+// data: on <a href> (a latent XSS vector in legacy/embedded webviews).
+const ALLOWED_URI_REGEXP =
+  /^(?:(?:(?:f|ht)tps?|mailto|tel|callto|sms|cid|xmpp|matrix):|file:\/\/[a-z0-9_]+$|[^a-z]|[a-z+.-]+(?:[^a-z+.\-:]|$))/i;
+
+// A "<" that cannot open a tag is text: imported formulas such as `$a<b$` would
+// otherwise be parsed as markup and lose everything after the sign.
+const TEXT_LESS_THAN = /<(?![/]?[a-z][\w:.-]*[\s/>]|[!?])/gi;
+
 export function sanitizeHtml(html: string): string {
   if (!html) return "";
-  return DOMPurify.sanitize(html, {
+  return DOMPurify.sanitize(html.replace(TEXT_LESS_THAN, "&lt;"), {
     ALLOWED_TAGS,
     ALLOWED_ATTR,
-    // Do NOT widen the URI policy: DOMPurify's default blocks javascript:/
-    // vbscript: everywhere and permits data: ONLY on its built-in
-    // DATA_URI_TAGS (img/audio/video/...), which is exactly what we need for
-    // file:// images rewritten to data: URLs. A custom ALLOWED_URI_REGEXP that
-    // added `data:` globally would also re-enable data: on <a href> (a latent
-    // XSS vector in legacy/embedded webviews), so we rely on the safe default.
+    ALLOWED_URI_REGEXP,
     // Defense-in-depth: never allow these even if added to the tag list.
     FORBID_TAGS: ["script", "style", "iframe", "object", "embed", "form", "input"],
     FORBID_ATTR: ["style"],
   });
+}
+
+/** Question content as it may be stored: every rich-text field sanitized. */
+export function sanitizeSoal<T extends Pick<Soal, "detail" | "pembahasan" | "jawaban">>(soal: T): T {
+  return {
+    ...soal,
+    detail: sanitizeHtml(soal.detail),
+    pembahasan: soal.pembahasan && sanitizeHtml(soal.pembahasan),
+    jawaban: soal.jawaban.map((item) => ({ ...item, detail: sanitizeHtml(item.detail) })),
+  };
+}
+
+/** Readable text of rich content, for messages that must name a question. */
+export function plainText(html: string): string {
+  return html
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&amp;/g, "&")
+    .replace(/\s+/g, " ")
+    .trim();
 }
