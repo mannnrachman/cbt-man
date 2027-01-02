@@ -8,11 +8,14 @@ node_modules
 dist
 .env
 .env.*
-*.db
-*.sqlite
+**/*.db
+**/*.db-*
+**/*.sqlite
 *.log
 artifacts
 coverage
 tests/output
 playwright-report
-data/uploads
+data
+tests
+docs

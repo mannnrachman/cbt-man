@@ -24,8 +24,7 @@ import { getKeyError } from "@/lib/cbt/scoring";
 import { uid } from "../db/id.server";
 import { randomBytes } from "node:crypto";
 import { checkRateLimit, clearRateLimit } from "@/lib/cbt/rate-limit";
-import { getRequestIP } from "@tanstack/start-server-core";
-import { ipInRanges } from "@/lib/cbt/cidr";
+import { getClientIp, ipInRanges } from "@/lib/cbt/cidr";
 
 async function validateExamAudience(item: Pick<Ujian, "groupIds">, db: any = prisma) {
   if (!Array.isArray(item.groupIds) || item.groupIds.some((id) => typeof id !== "string")) {
@@ -595,7 +594,7 @@ export const claimExamToken = createServerFn({ method: "POST" })
 			select: { ipRange: true },
 		});
 		if (ujian?.ipRange) {
-			const ip = getRequestIP({ xForwardedFor: true }) ?? "unknown";
+			const ip = getClientIp();
 			if (!ipInRanges(ip, ujian.ipRange)) {
 				return {
 					ok: false as const,

@@ -55,7 +55,9 @@ async function setup() {
     "../repos/mappers": rt.mappers,
     "@/lib/cbt/types": rt.types,
     "@/lib/cbt/roles": rt.roles,
-    "@/lib/cbt/cidr": load("src/lib/cbt/cidr.ts"),
+    "@/lib/cbt/cidr": load("src/lib/cbt/cidr.ts", {
+      "@tanstack/start-server-core": { getRequestIP: () => "127.0.0.1", getRequestHeaders: () => new Headers() },
+    }),
   };
   const sesi = load("src/lib/server/sesi/functions.ts", {
     ...shared,

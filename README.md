@@ -69,6 +69,51 @@ npm run test:unit
 npm run build
 ```
 
+## Deployment Docker
+
+```bash
+docker compose up -d --build
+```
+
+Image hanya berisi hasil build, dependency production, dan migrasi. Aplikasi berjalan sebagai pengguna `node` (UID 1000) lewat `server.mjs` pada port 8080. `npm run preview` hanya untuk uji lokal dan E2E.
+
+### Memperbarui dari versi yang berjalan sebagai root
+
+Volume lama berisi file milik root. Layanan `izin-data` di `compose.yaml` mengubah pemiliknya pada setiap `up`, sebelum aplikasi dimulai. Hentikan versi lama lebih dulu agar tidak membuat file root baru, lalu cadangkan volumenya:
+
+```bash
+docker compose stop
+docker run --rm --volumes-from cbt-man -v "$PWD:/backup" node:24-bookworm-slim tar czf /backup/cbt-data.tgz -C /app/data .
+docker compose up -d --build
+```
+
+Tanpa Compose, jalankan sekali `docker run --rm -v <volume>:/app/data node:24-bookworm-slim chown -Rh node:node /app/data`. Bila terlewat, migrasi berhenti dengan galat `disk I/O error`. Kembali ke image lama tidak memerlukan perubahan pemilik.
+
+### IP peserta di balik proxy
+
+Batas IP ujian, batas percobaan login, dan audit log memakai satu sumber IP yang diatur `TRUSTED_PROXY_HOPS`:
+
+| Nilai | IP yang dipakai |
+|---|---|
+| `0` (default) | Alamat koneksi; `X-Forwarded-For` diabaikan |
+| `N` | Entri ke-N dari kanan pada `X-Forwarded-For`; bila entri kurang, IP dianggap tidak dikenal dan ujian dengan batas IP ditolak |
+
+Isi dengan jumlah proxy di depan aplikasi yang menulis `X-Forwarded-For` (satu nginx: `1`; CDN lalu nginx: `2`). Untuk memastikan, login lalu buka **Audit Log** dan lihat `ip` pada `auth.login`:
+
+- sama dengan IP komputer Anda menurut jaringan kampus: benar;
+- IP proxy atau gateway Docker (misalnya `172.x.x.x`): nilai terlalu kecil;
+- `unknown`: nilai terlalu besar, atau proxy tidak mengirim `X-Forwarded-For`.
+
+Jangan menaikkan nilai melebihi jumlah proxy, dan pastikan port aplikasi hanya dapat dibuka oleh proxy. Dalam kedua keadaan itu peserta dapat memalsukan IP.
+
+Satu ruangan dapat keluar lewat satu IP yang sama (NAT). Batas IP ujian hanya membuktikan jaringan, bukan komputer atau orangnya, dan batas percobaan login per IP berlaku untuk seluruh ruangan itu.
+
+### Header keamanan
+
+Semua jawaban membawa CSP, larangan bingkai, `nosniff`, `Referrer-Policy`, dan `Permissions-Policy`. Proxy tidak perlu menambahkannya lagi. Script inline hanya berjalan dengan nonce per permintaan. CSP masih mengizinkan style inline (dibutuhkan rumus dan komponen UI) dan gambar dari situs `https` mana pun (logo dan gambar soal boleh berupa tautan).
+
+Isi `ENABLE_HSTS=true` bila HTTPS berakhir di proxy depan dan domain tidak akan kembali ke HTTP.
+
 ## Akun Demo
 
 > Akun berikut hanya untuk development/demo. Pada production dengan database kosong, set

@@ -163,14 +163,10 @@ export async function deleteSessionsForUser(userId: string): Promise<number> {
 }
 
 /** Get device fingerprint from request headers (simple hash of UA + IP) */
-export async function getDeviceFingerprint(): Promise<string> {
-	// ponytail: UA and IP checks are just deterrents against casual sharing. Upgrade path: Safe Exam Browser integration + trusted proxy validation for X-Forwarded-For.
+export async function getDeviceFingerprint(ip: string): Promise<string> {
+	// ponytail: UA and IP checks are just deterrents against casual sharing. Upgrade path: Safe Exam Browser integration.
 	const headers = getRequestHeaders();
 	const ua = headers.get("user-agent") ?? "";
-	const ip =
-		headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
-		headers.get("x-real-ip") ??
-		"unknown";
 	// Simple hash
 	let hash = 0;
 	for (let i = 0; i < ua.length; i++)

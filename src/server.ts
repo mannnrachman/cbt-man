@@ -1,10 +1,21 @@
 import "./lib/error-capture";
 
+import { randomBytes } from "node:crypto";
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
+import { contentSecurityPolicy, securityHeaders } from "./lib/server/security-headers";
+
+declare module "@tanstack/react-start" {
+  interface Register {
+    server: { requestContext: { nonce: string } };
+  }
+}
 
 type ServerEntry = {
-  fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
+  fetch: (
+    request: Request,
+    options: { context: { nonce: string } },
+  ) => Promise<Response> | Response;
 };
 
 let serverEntryPromise: Promise<ServerEntry> | undefined;
@@ -38,18 +49,37 @@ async function normalizeCatastrophicSsrResponse(response: Response): Promise<Res
   });
 }
 
+async function handle(request: Request, nonce: string): Promise<Response> {
+  try {
+    const handler = await getServerEntry();
+    const response = await handler.fetch(request, { context: { nonce } });
+    return await normalizeCatastrophicSsrResponse(response);
+  } catch (error) {
+    console.error(error);
+    return new Response(renderErrorPage(error), {
+      status: 500,
+      headers: { "content-type": "text/html; charset=utf-8" },
+    });
+  }
+}
+
+/** Dipakai server.mjs untuk aset statis, yang tidak melewati `fetch`. */
+export function staticHeaders(): Record<string, string> {
+  return { ...securityHeaders(), "content-security-policy": contentSecurityPolicy() };
+}
+
 export default {
-  async fetch(request: Request, env: unknown, ctx: unknown) {
-    try {
-      const handler = await getServerEntry();
-      const response = await handler.fetch(request, env, ctx);
-      return await normalizeCatastrophicSsrResponse(response);
-    } catch (error) {
-      console.error(error);
-      return new Response(renderErrorPage(error), {
-        status: 500,
-        headers: { "content-type": "text/html; charset=utf-8" },
-      });
-    }
+  async fetch(request: Request) {
+    const nonce = randomBytes(16).toString("base64");
+    const response = await handle(request, nonce);
+    const headers = new Headers(response.headers);
+    for (const [name, value] of Object.entries(securityHeaders())) headers.set(name, value);
+    // Vite dev menyisipkan script HMR tanpa nonce.
+    if (!import.meta.env.DEV) headers.set("content-security-policy", contentSecurityPolicy(nonce));
+    return new Response(response.body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers,
+    });
   },
 };
