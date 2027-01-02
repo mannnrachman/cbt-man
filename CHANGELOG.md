@@ -8,6 +8,7 @@ Format ini mengikuti prinsip [Keep a Changelog](https://keepachangelog.com/id/1.
 
 ### Added
 
+- Tombol "Kembalikan ke draf" di editor paket ujian. Paket yang telanjur terbit dapat diubah lagi, misalnya untuk mewajibkan token, selama belum ada peserta yang mulai. Token dan pengaturannya tetap tersimpan.
 - Pengaturan > Tema & Tampilan kini memiliki pilihan warna tema (Biru bawaan, Hitam, Hijau), ukuran font (Kecil 15 px, Normal 16 px, Besar 18 px, Sangat besar 20 px), dan jenis font (SN Pro, Sistem, Serif, Monospace). Pilihan disimpan per browser di `localStorage` dan diterapkan sebelum render pertama lewat skrip kecil di `<head>`, sehingga tidak berkedip; sebelumnya pilihan font hanya berlaku setelah halaman Pengaturan dibuka. Tidak ada perubahan server atau Prisma. Kontras setiap palet tema (termasuk sidebar, terang dan gelap) diuji di `tests/unit/ui-contrast.test.mjs`.
 
 ### Changed

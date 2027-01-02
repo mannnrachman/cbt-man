@@ -757,8 +757,10 @@ export const createSesiServer = createServerFn({ method: "POST" })
 				// Dibaca lagi di sini: waktu yang baru saja ditambah hanya mengubah sesi yang sudah ada.
 				const terbaru = await tx.ujian.findUniqueOrThrow({
 					where: { id: ujian.id },
-					select: { beginAt: true, endAt: true, durasiMenit: true },
+					select: { status: true, beginAt: true, endAt: true, durasiMenit: true },
 				});
+				// Pengelola dapat mengembalikan paket ke draf selama belum ada sesi.
+				if (terbaru.status !== "published") return "Ujian belum dipublikasikan.";
 				const khususTerbaru = await tx.waktuKhusus.findUnique({
 					where: { ujianId_pesertaId: { ujianId: ujian.id, pesertaId: caller.id } },
 				});
