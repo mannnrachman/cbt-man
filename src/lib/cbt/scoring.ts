@@ -34,7 +34,9 @@ export function esaiSesi(sesi: SesiDinilai, bank: CariSoal): SesiUjian["jawaban"
 }
 
 export function hitungEsaiBelumDinilai(sesi: SesiDinilai, bank: CariSoal): number {
-  return esaiSesi(sesi, bank).filter((j) => typeof j.skor !== "number").length;
+  const cari = soalSesi(sesi, bank);
+  // Soal yang tidak ditemukan lagi dan belum punya nilai bisa jadi esai, jadi nilainya belum final.
+  return sesi.jawaban.filter((j) => typeof j.skor !== "number" && (cari(j.soalId)?.tipe ?? "essay") === "essay").length;
 }
 
 export function hitungJawabanBenar(sesi: SesiDinilai, bank: CariSoal): number {
