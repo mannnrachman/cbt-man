@@ -4,6 +4,7 @@ import { claimExamToken as claimExamTokenServer, saveConfigServer, mutateUjianSe
 import { mutateUserServer } from "@/lib/server/users/functions";
 import { mutateModulServer, mutateTopikServer, mutateSoalServer } from "@/lib/server/modul/functions";
 import { mutateSesiServer, createSesiServer, getParticipantSesiStateServer, saveParticipantSesiServer, deleteAllExamSessionsServer } from "@/lib/server/sesi/functions";
+import { gradeEssayServer } from "@/lib/server/sesi/grading";
 import { getTodaysExamsServer } from "@/lib/server/exams";
 import { 
 	mutateUnitAkademikServer, 
@@ -12,11 +13,13 @@ import {
 import { mutatePenawaranMembershipServer } from "@/lib/server/akademik/functions";
 import { toast } from "sonner";
 import { participantQuestionId } from "./session-answers";
+import { hitungEsaiBelumDinilai, soalSesi } from "./scoring";
 import type {
 	AppConfig,
 
 	Modul,
 	NavKey,
+	SesiSnapshot,
 	SesiUjian,
 	Soal,
 	TokenUjian,
@@ -75,7 +78,7 @@ const cache = {
 	soal: [] as Soal[],
 	ujian: [] as Ujian[],
 	token: [] as TokenUjian[],
-	sesi: [] as SesiUjian[],
+	sesi: [] as SesiSnapshot[],
 	config: {
 		appName: "CBT-MAN",
 		appLogo: "",
@@ -272,7 +275,7 @@ function runEntityMutation(
 		case "soal": mutationPromise = mutateSoalServer({ data: { action, payload: payload as never } }); break;
 		case "ujian": mutationPromise = mutateUjianServer({ data: { action, payload: payload as never } }); break;
 		case "token": mutationPromise = mutateTokenServer({ data: { action, payload: payload as never } }); break;
-		case "sesi": mutationPromise = mutateSesiServer({ data: { action, payload: payload as never } }); break;
+		case "sesi": mutationPromise = mutateSesiServer({ data: { action: action as "remove", payload: payload as never } }); break;
 		case "unitAkademik": mutationPromise = mutateUnitAkademikServer({ data: { action: action as any, payload } }); break;
 		case "tahunAkademik": mutationPromise = mutateTahunAkademikServer({ data: { action: action as any, payload } }); break;
 		case "semester": mutationPromise = mutateSemesterServer({ data: { action: action as any, payload } }); break;
@@ -470,13 +473,61 @@ export const tokenRepo = createRepo(
 	},
 );
 
-export const sesiRepo = createRepo(
+// Sesi hanya dapat dibaca atau dihapus lewat repo; nilai diubah per esai dengan gradeEssay.
+const { all, byId, remove, flush } = createRepo(
 	"sesi",
 	() => cache.sesi,
 	(items) => {
 		cache.sesi = items;
 	},
 );
+export const sesiRepo = { all, byId, remove, flush };
+
+let bankIndex: { source: Soal[]; byId: Map<string, Soal> } | undefined;
+
+function soalBank(soalId: string): Soal | undefined {
+	if (bankIndex?.source !== cache.soal) {
+		bankIndex = { source: cache.soal, byId: new Map(cache.soal.map((item) => [item.id, item])) };
+	}
+	return bankIndex.byId.get(soalId);
+}
+
+export const soalUntukSesi = (sesi: SesiUjian) => soalSesi(sesi, soalBank);
+
+export const esaiBelumDinilai = (sesi: SesiUjian) => hitungEsaiBelumDinilai(sesi, soalBank);
+
+type GradeEssayInput = Parameters<typeof gradeEssayServer>[0]["data"];
+
+/** Simpan satu nilai esai. Cache hanya mengikuti keadaan yang dinyatakan server. */
+export async function gradeEssay(
+	data: GradeEssayInput,
+): Promise<{ ok: true } | { ok: false; conflict: boolean; error: string }> {
+	try {
+		const result = await gradeEssayServer({ data });
+		if (result.sesi) {
+			const { nilai, ...total } = result.sesi;
+			const nilaiBySoal = new Map(nilai.map((item) => [item.soalId, item]));
+			cache.sesi = cache.sesi.map((item) =>
+				item.id === data.sesiId
+					? {
+							...item,
+							...total,
+							jawaban: item.jawaban.map((j) => ({
+								...j,
+								skor: nilaiBySoal.get(j.soalId)?.skor,
+								catatanGrader: nilaiBySoal.get(j.soalId)?.catatanGrader,
+							})),
+						}
+					: item,
+			);
+		}
+		return result.ok
+			? { ok: true }
+			: { ok: false, conflict: !!result.sesi, error: result.error };
+	} catch {
+		return { ok: false, conflict: false, error: "Nilai belum tersimpan. Periksa koneksi lalu coba lagi." };
+	}
+}
 
 let configPending: Promise<MutationResult> | null = null;
 

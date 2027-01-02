@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { AppConfig, Modul, NavKey, Soal, SesiUjian, TokenUjian, Topik, Ujian, User, UnitAkademik, TahunAkademik, Semester, MataKuliah, PenawaranMataKuliah } from "@/lib/cbt/types";
+import type { AppConfig, Modul, NavKey, Soal, SesiSnapshot, SesiUjian, TokenUjian, Topik, Ujian, User, UnitAkademik, TahunAkademik, Semester, MataKuliah, PenawaranMataKuliah } from "@/lib/cbt/types";
 import { prisma } from "@/lib/server/db/prisma";
 import { parseJson, toNumber } from "@/lib/server/db/json";
 
@@ -15,7 +15,7 @@ export type Snapshot = {
 	soal: Soal[];
 	ujian: Ujian[];
 	token: TokenUjian[];
-	sesi: SesiUjian[];
+	sesi: SesiSnapshot[];
 	config: AppConfig;
 };
 

@@ -236,6 +236,11 @@ export const SesiUjianSchema = z.object({
 	createdAt: z.number(),
 });
 export type SesiUjian = z.infer<typeof SesiUjianSchema>;
+/**
+ * Ringkasan nilai dihitung server untuk peserta, yang tidak menerima kunci dan salinan soal.
+ * Tidak disimpan di database.
+ */
+export type SesiSnapshot = SesiUjian & { jumlahBenar?: number; esaiBelumDinilai?: number };
 
 // ---------------- Config ----------------
 // Nav keys for RBAC menu access

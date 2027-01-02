@@ -6,6 +6,63 @@ export interface GradeOutcome {
   maxSkor: number;
 }
 
+/** Jawaban objektif benar hanya bila pilihannya persis sama dengan kunci; kosong tidak pernah benar. */
+export function jawabanBenar(soal: Soal, jawabanIds: string[]): boolean {
+  if (soal.tipe === "essay") return false;
+  const benarIds = soal.jawaban.filter((x) => x.benar).map((x) => x.id);
+  return (
+    benarIds.length > 0 &&
+    benarIds.length === jawabanIds.length &&
+    benarIds.every((id) => jawabanIds.includes(id))
+  );
+}
+
+type CariSoal = (soalId: string) => Soal | undefined;
+
+/** Soal seperti saat dikerjakan peserta. Bank hanya untuk sesi lama yang belum punya salinan. */
+export function soalSesi(sesi: Pick<SesiUjian, "soalSnapshot">, bank: CariSoal): CariSoal {
+  if (sesi.soalSnapshot.length === 0) return bank;
+  const salinan = new Map(sesi.soalSnapshot.map((soal) => [soal.id, soal]));
+  return (soalId) => salinan.get(soalId);
+}
+
+type SesiDinilai = Pick<SesiUjian, "soalSnapshot" | "jawaban">;
+
+export function esaiSesi(sesi: SesiDinilai, bank: CariSoal): SesiUjian["jawaban"] {
+  const cari = soalSesi(sesi, bank);
+  return sesi.jawaban.filter((j) => cari(j.soalId)?.tipe === "essay");
+}
+
+export function hitungEsaiBelumDinilai(sesi: SesiDinilai, bank: CariSoal): number {
+  return esaiSesi(sesi, bank).filter((j) => typeof j.skor !== "number").length;
+}
+
+export function hitungJawabanBenar(sesi: SesiDinilai, bank: CariSoal): number {
+  const cari = soalSesi(sesi, bank);
+  return sesi.jawaban.filter((j) => {
+    const soal = cari(j.soalId);
+    return !!soal && jawabanBenar(soal, j.jawabanIds);
+  }).length;
+}
+
+/** Keterangan nilai yang sama di semua halaman dan ekspor. */
+export function statusNilai(esaiBelumDinilai: number): string {
+  return esaiBelumDinilai > 0 ? `Menunggu penilaian (${esaiBelumDinilai} esai)` : "Final";
+}
+
+/** Nilai final lebih dulu, lalu skor tertinggi, lalu pengerjaan tercepat. */
+export function urutkanPeringkat<
+  T extends Pick<SesiUjian, "skorTotal" | "mulaiAt" | "selesaiAt"> & { menunggu: number },
+>(items: T[]): T[] {
+  const durasi = (s: T) => (s.selesaiAt ?? 0) - (s.mulaiAt ?? 0);
+  return [...items].sort(
+    (a, b) =>
+      Number(a.menunggu > 0) - Number(b.menunggu > 0) ||
+      (b.skorTotal ?? 0) - (a.skorTotal ?? 0) ||
+      durasi(a) - durasi(b),
+  );
+}
+
 /**
  * Authoritative auto-grading for a participant's answer list.
  *
@@ -39,12 +96,11 @@ export function gradeAnswers(
       // Tunda penilaian essay sampai evaluator memberi skor
       return { ...j, skor: j.skor ?? undefined };
     }
-    const benarIds = soal.jawaban.filter((x) => x.benar).map((x) => x.id);
     const selected = j.jawabanIds || [];
     let skor: number;
     if (selected.length === 0) {
       skor = ujian.poinKosong;
-    } else if (benarIds.length === selected.length && benarIds.every((id) => selected.includes(id))) {
+    } else if (jawabanBenar(soal, selected)) {
       skor = ujian.poinBenar;
     } else {
       skor = ujian.poinSalah;

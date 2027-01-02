@@ -15,7 +15,7 @@ import { uid } from "./id.server";
 export type MutationAction = "upsert" | "remove" | "bulkSet";
 export type MutationAuthResult = { ok: true } | { ok: false; error: string };
 
-const OPERATOR_SESSION_KEYS: NavKey[] = [
+export const OPERATOR_SESSION_KEYS: NavKey[] = [
 	"ujian",
 	"hasil",
 	"evaluasi",

@@ -1,7 +1,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { createFileRoute, Link, useParams } from "@tanstack/react-router";
-import { ujianRepo, sesiRepo, usersRepo, soalRepo, hydrateRepos, mataKuliahRepo, semesterRepo, unitAkademikRepo, deleteAllExamSessions } from "@/lib/cbt/repos";
-import { recomputeSkor } from "@/lib/cbt/scoring";
+import { ujianRepo, sesiRepo, usersRepo, soalRepo, hydrateRepos, mataKuliahRepo, semesterRepo, unitAkademikRepo, deleteAllExamSessions, gradeEssay, esaiBelumDinilai, soalUntukSesi } from "@/lib/cbt/repos";
+import { jawabanBenar, statusNilai } from "@/lib/cbt/scoring";
+import { StatusBadge } from "@/components/cbt/StatusBadge";
 import { exportSheet, stripHtml } from "@/lib/cbt/excel";
 import { analisisButir, labelKesukaran, labelDiskriminasi } from "@/lib/cbt/analisis";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -25,7 +26,7 @@ import {
   ResponsiveContainer,
   Cell
 } from "recharts";
-import type { Ujian, SesiUjian } from "@/lib/cbt/types";
+import type { JawabanSesi, Ujian, SesiUjian } from "@/lib/cbt/types";
 
 export const Route = createFileRoute("/_authenticated/admin/analitik/$id")({
   loader: async () => {
@@ -123,21 +124,31 @@ function DaftarPesertaTab({ ujian, sesis, refresh }: { ujian: Ujian, sesis: Sesi
   const [deleteAllOpen, setDeleteAllOpen] = useState(false);
   const [isDeletingAll, setIsDeletingAll] = useState(false);
 
-  async function saveEdit(sesiId: string, idx: number) {
-    const s = sesiRepo.byId(sesiId);
-    if (!s) return;
-    const key = `${sesiId}:${idx}`;
-    const v = editSkor === "" ? undefined : Number(editSkor);
-    const next = { ...s, jawaban: s.jawaban.map((j, i) => (i === idx ? { ...j, skor: v } : j)) };
-    sesiRepo.upsert(recomputeSkor(next, ujian));
-    setSavingKey(key);
+  // `j` adalah jawaban yang tampil di layar, sehingga server tahu nilai yang dilihat penilai.
+  async function saveEdit(sesiId: string, j: JawabanSesi) {
+    const skor = editSkor.trim() === "" ? Number.NaN : Number(editSkor);
+    if (!(skor >= 0 && skor <= ujian.poinBenar)) {
+      toast.error(`Nilai harus berupa angka 0 sampai ${ujian.poinBenar}.`);
+      return;
+    }
+    const catatan = j.catatanGrader ?? "";
+    setSavingKey(`${sesiId}:${j.soalId}`);
     try {
-      const result = await sesiRepo.flush();
-      if (!result.ok) return;
+      const result = await gradeEssay({
+        sesiId,
+        soalId: j.soalId,
+        skor,
+        catatan,
+        sebelumnya: { skor: j.skor ?? null, catatan },
+      });
+      if (!result.ok) {
+        toast.error(result.error);
+        if (!result.conflict) return;
+      }
       setEditIdx(null);
       setEditSkor("");
       refresh();
-      toast.success("Nilai diperbarui");
+      if (result.ok) toast.success("Nilai diperbarui");
     } finally {
       setSavingKey(null);
     }
@@ -222,6 +233,7 @@ function DaftarPesertaTab({ ujian, sesis, refresh }: { ujian: Ujian, sesis: Sesi
                 {sesis.map((s) => {
                   const u = users.find((x) => x.id === s.pesertaId);
                   const isOpen = openId === s.id;
+                  const menunggu = esaiBelumDinilai(s);
                   return (
                     <tr key={s.id} className={`border-b last:border-0 transition-colors ${isOpen ? 'bg-primary/5' : 'hover:bg-muted/30'}`}>
                       <td className="p-4">
@@ -244,6 +256,9 @@ function DaftarPesertaTab({ ujian, sesis, refresh }: { ujian: Ujian, sesis: Sesi
                         {s.status === "selesai" ? (
                           <span className="font-semibold text-base">{s.skorTotal ?? 0} <span className="text-label text-muted-foreground font-normal">/ {s.maxSkor ?? 0}</span></span>
                         ) : "-"}
+                        {s.status === "selesai" && menunggu > 0 && (
+                          <div className="mt-1"><StatusBadge tone="warn">{statusNilai(menunggu)}</StatusBadge></div>
+                        )}
                       </td>
                       <td className="p-4 text-center">
                         {s.pelanggaran > 0 ? (
@@ -282,6 +297,7 @@ function DaftarPesertaTab({ ujian, sesis, refresh }: { ujian: Ujian, sesis: Sesi
         (() => {
           const s = sesis.find((x) => x.id === openId);
           if (!s) return null;
+          const cariSoal = soalUntukSesi(s);
           return (
             <div className="mt-4 duration-200">
               <Card className="border-primary/20 relative overflow-hidden">
@@ -293,11 +309,10 @@ function DaftarPesertaTab({ ujian, sesis, refresh }: { ujian: Ujian, sesis: Sesi
                 </CardHeader>
                 <CardContent className="space-y-4 p-6 bg-muted/10">
                   {s.jawaban.map((j, i) => {
-                    const soal = soalRepo.byId(j.soalId);
+                    const soal = cariSoal(j.soalId);
                     if (!soal) return <div key={i} className="space-y-1 rounded border border-dashed p-4 text-sm text-muted-foreground bg-background">Soal tidak ditemukan</div>;
-                    const benarIds = soal.jawaban.filter((x) => x.benar).map((x) => x.id);
                     const isEssay = soal.tipe === "essay";
-                    const isCorrect = s.status === "selesai" && !isEssay && j.jawabanIds.length === benarIds.length && benarIds.every((id) => j.jawabanIds.includes(id));
+                    const isCorrect = jawabanBenar(soal, j.jawabanIds);
                     const needsGrading = isEssay && j.skor === undefined;
 
                     return (
@@ -321,11 +336,11 @@ function DaftarPesertaTab({ ujian, sesis, refresh }: { ujian: Ujian, sesis: Sesi
                           <div className="flex items-center gap-1 bg-muted/50 p-1 rounded-lg border">
                             {editIdx === i ? (
                               <div className="flex items-center gap-1">
-                                <Input type="number" className="h-8 w-24 text-center font-semibold" value={editSkor} onChange={(e) => setEditSkor(e.target.value)} autoFocus />
-                                <Button size="sm" disabled={savingKey !== null} onClick={() => saveEdit(s.id, i)} className="h-8 px-3">Simpan</Button>
+                                <Input type="number" min={0} max={ujian.poinBenar} step="any" aria-label={`Nilai soal ${i + 1}`} className="h-8 w-24 text-center font-semibold" value={editSkor} onChange={(e) => setEditSkor(e.target.value)} autoFocus />
+                                <Button size="sm" disabled={savingKey !== null} onClick={() => saveEdit(s.id, j)} className="h-8 px-3">Simpan</Button>
                                 <Button size="sm" variant="ghost" disabled={savingKey !== null} onClick={() => setEditIdx(null)} className="h-8 px-2 text-destructive">Batal</Button>
                               </div>
-                            ) : isEssay ? (
+                            ) : isEssay && s.status === "selesai" ? (
                               <Button size="sm" disabled={savingKey !== null} variant={needsGrading ? "default" : "secondary"} className={`h-8 text-label ${needsGrading ? '' : ''}`} onClick={() => { setEditIdx(i); setEditSkor(String(j.skor ?? "")); }}>
                                 <Pencil className="h-3.5 w-3.5 mr-1.5" /> {needsGrading ? "Beri Nilai" : "Ubah Nilai"}
                               </Button>
@@ -409,14 +424,17 @@ function ExamReportTab({ ujian, sesis }: { ujian: Ujian, sesis: SesiUjian[] }) {
     );
   }
 
-  const scores = completed.map(s => s.skorTotal ?? 0);
-  const avg = Math.round(scores.reduce((a, b) => a + b, 0) / total);
-  const highest = Math.max(...scores);
-  const lowest = Math.min(...scores);
+  // Nilai sementara tidak ikut rata-rata, kelulusan, dan distribusi.
+  const scores = completed.filter(s => esaiBelumDinilai(s) === 0).map(s => s.skorTotal ?? 0);
+  const finalCount = scores.length;
+  const menungguCount = total - finalCount;
+  const avg = finalCount > 0 ? Math.round(scores.reduce((a, b) => a + b, 0) / finalCount) : "-";
+  const highest = finalCount > 0 ? Math.max(...scores) : "-";
+  const lowest = finalCount > 0 ? Math.min(...scores) : "-";
   
   const threshold = Math.round((ujian.poinBenar * (ujian.topicSets || []).reduce((a,b)=>a+b.jumlah,0)) * 0.7); // Assume 70% passing grade
   const passedCount = scores.filter(s => s >= threshold).length;
-  const passRate = Math.round((passedCount / total) * 100);
+  const passRate = finalCount > 0 ? `${Math.round((passedCount / finalCount) * 100)}%` : "-";
 
   // Score distribution logic
   const distribution = [
@@ -448,12 +466,13 @@ function ExamReportTab({ ujian, sesis }: { ujian: Ujian, sesis: SesiUjian[] }) {
         u?.username ?? "-",
         u?.namaLengkap ?? "-",
         g?.nama ?? "-",
-        s.skorTotal ?? 0
+        s.skorTotal ?? 0,
+        statusNilai(esaiBelumDinilai(s))
       ];
     });
     
     const aoaRekap = [
-      ["No", "Waktu Mulai", "Nama Tes", "Username", "Nama", "Group", "Poin"],
+      ["No", "Waktu Mulai", "Nama Tes", "Username", "Nama", "Group", "Poin", "Status"],
       ...rowsRekap.map((r, i) => [i + 1, ...r])
     ];
 
@@ -469,7 +488,8 @@ function ExamReportTab({ ujian, sesis }: { ujian: Ujian, sesis: SesiUjian[] }) {
     const stats = analisisButir(completed, soals);
     
     // --- SHEET 2: GRID JAWABAN ---
-    const header1 = ["No", "Username", "Nama", "Nomor Soal"];
+    const kolomSoal = Math.max(1, stats.length);
+    const header1 = ["No", "Username", "Nama", "Nomor Soal", ...Array(kolomSoal - 1).fill(""), "Status Nilai"];
     const header2 = ["", "", "", ...stats.map((_, i) => i + 1)];
     const dataGrid = completed.map((s, i) => {
       const u = users.find(x => x.id === s.pesertaId);
@@ -478,7 +498,7 @@ function ExamReportTab({ ujian, sesis }: { ujian: Ujian, sesis: SesiUjian[] }) {
          if (!j) return 0;
          return (j.skor && j.skor > 0) ? 1 : 0;
       });
-      return [i + 1, u?.username ?? "-", u?.namaLengkap ?? "-", ...grid];
+      return [i + 1, u?.username ?? "-", u?.namaLengkap ?? "-", ...(grid.length > 0 ? grid : [""]), statusNilai(esaiBelumDinilai(s))];
     });
     const aoaGrid = [
       ["ANALISIS BUTIR SOAL"],
@@ -497,7 +517,8 @@ function ExamReportTab({ ujian, sesis }: { ujian: Ujian, sesis: SesiUjian[] }) {
       { s: { r: 5, c: 0 }, e: { r: 6, c: 0 } }, // No (A6:A7)
       { s: { r: 5, c: 1 }, e: { r: 6, c: 1 } }, // Username (B6:B7)
       { s: { r: 5, c: 2 }, e: { r: 6, c: 2 } }, // Nama (C6:C7)
-      { s: { r: 5, c: 3 }, e: { r: 5, c: Math.max(3, 3 + stats.length - 1) } } // Nomor Soal (D6:end)
+      { s: { r: 5, c: 3 }, e: { r: 5, c: 2 + kolomSoal } }, // Nomor Soal (D6:end)
+      { s: { r: 5, c: 3 + kolomSoal }, e: { r: 6, c: 3 + kolomSoal } } // Status Nilai
     ];
 
     const safeName = ujian.nama.replace(/[^a-zA-Z0-9_-]/g, "_");
@@ -511,6 +532,11 @@ function ExamReportTab({ ujian, sesis }: { ujian: Ujian, sesis: SesiUjian[] }) {
         <div>
           <h2 className="text-lg font-semibold tracking-tight text-foreground">Laporan Ujian</h2>
           <p className="mt-1 text-sm text-muted-foreground">Ringkasan hasil ujian untuk {total} peserta yang selesai.</p>
+          {menungguCount > 0 && (
+            <p className="mt-1 text-sm font-medium text-warn">
+              {menungguCount} peserta masih menunggu penilaian esai dan belum dihitung pada ringkasan ini.
+            </p>
+          )}
         </div>
         <div className="flex flex-wrap gap-2">
           <Button onClick={exportRekapExcel} variant="outline" className="gap-2">
@@ -535,8 +561,8 @@ function ExamReportTab({ ujian, sesis }: { ujian: Ujian, sesis: SesiUjian[] }) {
         <Card className="">
           <CardContent className="p-4 sm:p-5">
             <div className="text-label font-medium text-muted-foreground">Tingkat Kelulusan</div>
-            <div className="mt-2 text-2xl font-semibold tabular-nums">{passRate}%</div>
-            <div className="mt-1 text-label text-muted-foreground">{passedCount} dari {total} lulus · KKM {threshold}</div>
+            <div className="mt-2 text-2xl font-semibold tabular-nums">{passRate}</div>
+            <div className="mt-1 text-label text-muted-foreground">{passedCount} dari {finalCount} lulus · KKM {threshold}</div>
           </CardContent>
         </Card>
         <Card className="">
@@ -584,7 +610,7 @@ function AiInsightTab({ ujian, sesis }: { ujian: Ujian, sesis: SesiUjian[] }) {
   const [analyzing, setAnalyzing] = useState(false);
   const [report, setReport] = useState<any>(null);
 
-  const completed = sesis.filter(s => s.status === "selesai");
+  const completed = sesis.filter(s => s.status === "selesai" && esaiBelumDinilai(s) === 0);
   const total = completed.length;
 
   function generateInsight() {
@@ -614,7 +640,7 @@ function AiInsightTab({ ujian, sesis }: { ujian: Ujian, sesis: SesiUjian[] }) {
     return (
       <Card className="">
         <CardContent className="p-12 text-center text-sm text-muted-foreground">
-          Belum ada sesi selesai untuk dianalisis oleh AI.
+          Belum ada sesi dengan nilai final untuk dianalisis oleh AI.
         </CardContent>
       </Card>
     );

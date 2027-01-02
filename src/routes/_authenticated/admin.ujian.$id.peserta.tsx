@@ -1,5 +1,6 @@
 import { createFileRoute, Link, useParams } from "@tanstack/react-router";
-import { ujianRepo, usersRepo, unitAkademikRepo, penawaranRepo, sesiRepo, deleteAllExamSessions } from "@/lib/cbt/repos";
+import { ujianRepo, usersRepo, unitAkademikRepo, penawaranRepo, sesiRepo, deleteAllExamSessions, esaiBelumDinilai } from "@/lib/cbt/repos";
+import { statusNilai } from "@/lib/cbt/scoring";
 import { CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { ArrowLeft, Printer, Search, Trash2, RotateCcw, Clock, CheckCircle2 } from "lucide-react";
@@ -198,7 +199,7 @@ function PesertaUjian() {
                       )}
                       {session?.status === "selesai" && (
                         <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded text-label font-medium bg-primary/10 text-primary border border-primary/30">
-                          <CheckCircle2 className="h-3 w-3" /> Selesai {typeof session.skorTotal === "number" ? `· Skor: ${session.skorTotal}` : ""}
+                          <CheckCircle2 className="h-3 w-3" /> Selesai {esaiBelumDinilai(session) > 0 ? `· ${statusNilai(esaiBelumDinilai(session))}` : typeof session.skorTotal === "number" ? `· Skor: ${session.skorTotal}` : ""}
                         </span>
                       )}
                     </td>

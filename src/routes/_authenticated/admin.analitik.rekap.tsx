@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
-import { sesiRepo, usersRepo, unitAkademikRepo, mataKuliahRepo, semesterRepo } from "@/lib/cbt/repos";
+import { sesiRepo, usersRepo, unitAkademikRepo, mataKuliahRepo, semesterRepo, esaiBelumDinilai } from "@/lib/cbt/repos";
 
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -23,6 +23,8 @@ import {
 } from "@/components/ui/select";
 import { Download, BookOpen, CalendarDays, BadgeCheck } from "lucide-react";
 import { exportSheet } from "@/lib/cbt/excel";
+import { statusNilai } from "@/lib/cbt/scoring";
+import { StatusBadge } from "@/components/cbt/StatusBadge";
 import { useAuthStore } from "@/lib/cbt/auth-store";
 import { visibleUjians } from "@/lib/cbt/access";
 
@@ -80,6 +82,7 @@ function RekapPage() {
       skor: s.skorTotal ?? 0,
       maks: s.maxSkor ?? 0,
       persen: s.maxSkor ? Math.round(((s.skorTotal ?? 0) / s.maxSkor) * 1000) / 10 : 0,
+      menunggu: esaiBelumDinilai(s),
       durasi,
       tanggal: s.selesaiAt ? new Date(s.selesaiAt).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" }) : "-",
       mulaiAtStr: formatDateExcel(s.mulaiAt),
@@ -88,8 +91,8 @@ function RekapPage() {
 
   function exportExcel() {
     const aoa: (string | number)[][] = [
-      ["No", "Waktu Mulai", "Nama Tes", "Username", "Nama", "Group", "Poin"],
-      ...rows.map((r, i) => [i + 1, r.mulaiAtStr, r.ujian, r.username, r.nama, r.unit, r.skor]),
+      ["No", "Waktu Mulai", "Nama Tes", "Username", "Nama", "Group", "Poin", "Status"],
+      ...rows.map((r, i) => [i + 1, r.mulaiAtStr, r.ujian, r.username, r.nama, r.unit, r.skor, statusNilai(r.menunggu)]),
     ];
     exportSheet(`rekap-hasil-${Date.now()}.xlsx`, [{ name: "Rekap", aoa }]);
   }
@@ -165,7 +168,7 @@ function RekapPage() {
               <TableHead className="py-3.5 font-semibold text-label text-muted-foreground">Nama Peserta</TableHead>
               <TableHead className="py-3.5 font-semibold text-label text-muted-foreground">Unit Akademik</TableHead>
               <TableHead className="py-3.5 font-semibold text-label text-muted-foreground">Ujian (Mata Kuliah)</TableHead>
-              <TableHead className="py-3.5 font-semibold text-label text-muted-foreground">Skor Akhir</TableHead>
+              <TableHead className="py-3.5 font-semibold text-label text-muted-foreground">Skor</TableHead>
               <TableHead className="py-3.5 font-semibold text-label text-muted-foreground">Persentase</TableHead>
               <TableHead className="py-3.5 font-semibold text-label text-muted-foreground">Waktu Penyelesaian</TableHead>
             </TableRow>
@@ -195,12 +198,16 @@ function RekapPage() {
                   {r.skor} <span className="text-label font-normal text-muted-foreground">/ {r.maks}</span>
                 </TableCell>
                 <TableCell className="p-4">
-                  <Badge
-                    variant={r.persen >= 75 ? "default" : r.persen >= 50 ? "secondary" : "destructive"}
-                    className="gap-1 font-semibold"
-                  >
-                    <BadgeCheck className="h-3.5 w-3.5" /> {r.persen}%
-                  </Badge>
+                  {r.menunggu > 0 ? (
+                    <StatusBadge tone="warn">{statusNilai(r.menunggu)}</StatusBadge>
+                  ) : (
+                    <Badge
+                      variant={r.persen >= 75 ? "default" : r.persen >= 50 ? "secondary" : "destructive"}
+                      className="gap-1 font-semibold"
+                    >
+                      <BadgeCheck className="h-3.5 w-3.5" /> {r.persen}%
+                    </Badge>
+                  )}
                 </TableCell>
                 <TableCell className="p-4">
                   <div className="flex items-center gap-1.5 text-label text-muted-foreground">

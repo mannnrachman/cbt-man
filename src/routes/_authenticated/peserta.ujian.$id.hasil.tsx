@@ -4,6 +4,7 @@ import { RichView } from "@/components/cbt/RichEditor";
 import { Button } from "@/components/ui/button";
 import { useAuthStore } from "@/lib/cbt/auth-store";
 import { sesiRepo, soalBySessionId, ujianRepo } from "@/lib/cbt/repos";
+import { jawabanBenar, statusNilai } from "@/lib/cbt/scoring";
 import { cn } from "@/lib/utils";
 import { StatusBadge } from "@/components/cbt/StatusBadge";
 
@@ -43,18 +44,7 @@ function HasilPeserta() {
 	const pct = Math.round((currentScore / maxScore) * 100);
 
 	const totalQuestions = sesi.soalIds.length;
-	let correctCount = 0;
-	
-	// Quick calculation for correct answers if it's multiple choice
-	sesi.jawaban.forEach((j) => {
-		const soal = soalBySessionId(sesi.id, j.soalId);
-		if (soal && soal.tipe !== "essay") {
-			const benarIds = soal.jawaban.filter((x) => x.benar).map((x) => x.id);
-			if (j.jawabanIds.length === benarIds.length && benarIds.every((id) => j.jawabanIds.includes(id))) {
-				correctCount++;
-			}
-		}
-	});
+	const menunggu = sesi.esaiBelumDinilai ?? 0;
 
 	return (
 		<div className="mx-auto w-full max-w-4xl space-y-8 px-4 py-8 sm:px-6">
@@ -73,8 +63,9 @@ function HasilPeserta() {
 						<div className="flex flex-wrap items-baseline gap-x-6 gap-y-2">
 							<p className="text-6xl font-semibold tabular-nums text-foreground">{currentScore}</p>
 							<p className="text-body text-muted-foreground tabular-nums">
-								dari {maxScore} ({pct}%)
+								{menunggu > 0 ? `dari ${maxScore}, nilai sementara` : `dari ${maxScore} (${pct}%)`}
 							</p>
+							{menunggu > 0 && <StatusBadge tone="warn">{statusNilai(menunggu)}</StatusBadge>}
 						</div>
 						<dl className="grid grid-cols-1 gap-4 border-t pt-6 sm:grid-cols-3">
 							<div>
@@ -83,7 +74,7 @@ function HasilPeserta() {
 							</div>
 							<div>
 								<dt className="text-label text-muted-foreground">Benar (objektif)</dt>
-								<dd className="text-heading font-medium tabular-nums">{correctCount}</dd>
+								<dd className="text-heading font-medium tabular-nums">{sesi.jumlahBenar ?? "-"}</dd>
 							</div>
 							<div>
 								<dt className="text-label text-muted-foreground">Durasi pengerjaan</dt>
@@ -119,9 +110,8 @@ function HasilPeserta() {
 								);
 							}
 
-							const benarIds = soal.jawaban.filter((x) => x.benar).map((x) => x.id);
 							const isEssay = soal.tipe === "essay";
-							const correct = !isEssay && j.jawabanIds.length === benarIds.length && benarIds.every((id) => j.jawabanIds.includes(id));
+							const correct = jawabanBenar(soal, j.jawabanIds);
 
 							return (
 								<article key={i} className="overflow-hidden rounded-lg border bg-card">

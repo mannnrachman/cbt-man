@@ -70,8 +70,8 @@ test("TokenClaim is the canonical token access check", () => {
 test("session mutations use the existing session scope and restrict evaluators", () => {
   const server = read("src/lib/server/sesi/functions.ts");
   assert.match(server, /Evaluator hanya dapat memperbarui penilaian/);
-  assert.match(server, /Sesi belum selesai untuk dievaluasi/);
-  assert.match(server, /where: \{ id: String\(\(payload as SesiUjian\)\.id/);
+  assert.match(server, /where: \{ id: payload\.id \}/);
+  assert.match(read("src/lib/server/sesi/grading.ts"), /Sesi belum selesai untuk dievaluasi/);
 });
 
 test("course offerings are additive and legacy exams receive a compatibility offering", () => {

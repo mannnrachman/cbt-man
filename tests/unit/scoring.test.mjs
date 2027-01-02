@@ -142,7 +142,7 @@ test("recomputeSkor treats missing skor as 0 and does not consult answer keys", 
   assert.equal(next.maxSkor, 10);
 });
 
-test("evaluasi and analitik recompute totals from scoring.ts, not a client gradeSesi", () => {
+test("evaluasi and analitik grade through the narrow server action, not client totals", () => {
   const evaluasi = readFileSync(
     new URL("../../src/routes/_authenticated/admin.evaluasi.$id.tsx", import.meta.url),
     "utf8",
@@ -151,8 +151,10 @@ test("evaluasi and analitik recompute totals from scoring.ts, not a client grade
     new URL("../../src/routes/_authenticated/admin.analitik.$id.tsx", import.meta.url),
     "utf8",
   );
-  assert.match(evaluasi, /import \{ recomputeSkor \} from "@\/lib\/cbt\/scoring"/);
-  assert.match(analitik, /import \{ recomputeSkor \} from "@\/lib\/cbt\/scoring"/);
+  for (const page of [evaluasi, analitik]) {
+    assert.match(page, /await gradeEssay\(/);
+    assert.doesNotMatch(page, /recomputeSkor|sesiRepo\.upsert/);
+  }
   assert.doesNotMatch(evaluasi, /gradeSesi/);
   assert.doesNotMatch(analitik, /gradeSesi/);
   assert.ok(!existsSync(new URL("../../src/lib/cbt/exam.ts", import.meta.url)));
@@ -175,10 +177,6 @@ test("participant session mutation accepts only answer fields and preserves comp
   assert.match(source, /if \(caller\.role === "mahasiswa"\)[\s\S]{0,100}Forbidden/);
   assert.match(source, /where: \{ id: data\.sesiId, pesertaId: caller\.id, status: "sedang" \}/);
   assert.match(source, /if \(sesi\.status === "selesai"\) return \{ ok: true as const \}/);
-  assert.match(source, /await gradeSesiServerSide\(upsertItem\)/);
-  assert.match(source, /gradedAt: Date\.now\(\)/);
-  assert.match(source, /gradedBy: caller\.id/);
-  assert.match(source, /existingStatus !== "selesai" && existing\?\.status === "selesai"/);
-  assert.match(source, /existing\?\.status === "selesai" && upsertItem\.status !== "selesai"/);
-  assert.match(source, /skor: grading\.skor, catatanGrader: grading\.catatanGrader/);
+  // Penilaian staf hanya lewat grading.ts; lihat essay-grading.test.mjs.
+  assert.doesNotMatch(source, /"upsert"|"bulkSet"|catatanGrader/);
 });

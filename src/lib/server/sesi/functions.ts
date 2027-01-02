@@ -4,18 +4,18 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { prisma } from "../db/prisma";
 import {
+	OPERATOR_SESSION_KEYS,
 	requireCaller,
 	seedIfNeeded,
 	operatorHasAnyNav,
 	operatorCanTouchUjian,
 	pesertaCanTouchUjian,
 } from "../db/auth";
-import { SesiUjianSchema } from "@/lib/cbt/types";
 import { isExamManagerRole, isOperatorRole } from "@/lib/cbt/roles";
-import type { SesiUjian, NavKey } from "@/lib/cbt/types";
+import type { SesiUjian } from "@/lib/cbt/types";
 import { requireAuditLog, writeAuditLog } from "../db/audit";
 import { deleteSessionsForUser } from "../db/session";
-import { stringifyJson, toBigInt, toNumber, parseJson } from "../db/json";
+import { stringifyJson, toNumber, parseJson } from "../db/json";
 import { getRequestIP, setResponseHeader } from "@tanstack/start-server-core";
 import { ipInRanges } from "@/lib/cbt/cidr";
 import { gradeAnswers } from "@/lib/cbt/scoring";
@@ -24,33 +24,12 @@ import { uid } from "@/lib/cbt/storage";
 import { mapSoal, mapSesi, mapUjian } from "../repos/mappers";
 import { Prisma } from "@prisma/client";
 
-const OPERATOR_SESSION_KEYS: NavKey[] = [
-	"ujian",
-	"hasil",
-	"evaluasi",
-	"laporan",
-	"leaderboard",
-];
 const SUBMIT_GRACE_MS = 30_000;
 
 const idPayloadSchema = z.object({ id: z.string().min(1) }).strict();
-const sesiMutationItemSchema = SesiUjianSchema.superRefine((item, ctx) => {
-	const soalIds = new Set(item.soalIds);
-	if (soalIds.size !== item.soalIds.length) {
-		ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Daftar soal sesi tidak boleh duplikat." });
-	}
-	if (item.mulaiAt !== undefined && item.selesaiAt !== undefined && item.selesaiAt < item.mulaiAt) {
-		ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Waktu selesai sesi tidak valid." });
-	}
-	if (item.jawaban.some((answer) => !soalIds.has(answer.soalId))) {
-		ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Jawaban mengacu pada soal yang tidak ada di sesi." });
-	}
-});
-const sesiMutationSchema = z.discriminatedUnion("action", [
-	z.object({ action: z.literal("upsert"), payload: sesiMutationItemSchema }),
-	z.object({ action: z.literal("remove"), payload: idPayloadSchema }),
-	z.object({ action: z.literal("bulkSet"), payload: z.array(sesiMutationItemSchema) }),
-]);
+const sesiMutationSchema = z
+	.object({ action: z.literal("remove"), payload: idPayloadSchema })
+	.strict();
 
 // Authoritative server-side grading at submit time. The participant's client
 // also computes a provisional grade for instant display, but the persisted
@@ -323,23 +302,15 @@ export const mutateSesiServer = createServerFn({ method: "POST" })
 			if (isOperatorRole(caller.role)) {
 				if (!(await operatorHasAnyNav(caller, OPERATOR_SESSION_KEYS)))
 					return { ok: false as const, error: "Forbidden" };
-				if (caller.role === "evaluator" && action !== "upsert") {
+				if (caller.role === "evaluator") {
 					return { ok: false as const, error: "Evaluator hanya dapat memperbarui penilaian." };
 				}
-				const ujianId =
-					action === "remove"
-						? (
-								await prisma.sesiUjian.findUnique({
-									where: { id: String((payload as { id?: string }).id ?? "") },
-									select: { ujianId: true },
-								})
-							)?.ujianId
-						: action === "upsert"
-							? ((await prisma.sesiUjian.findUnique({
-									where: { id: String((payload as SesiUjian).id ?? "") },
-									select: { ujianId: true },
-								}))?.ujianId ?? (payload as SesiUjian).ujianId)
-							: undefined;
+				const ujianId = (
+					await prisma.sesiUjian.findUnique({
+						where: { id: payload.id },
+						select: { ujianId: true },
+					})
+				)?.ujianId;
 				if (!ujianId || !(await operatorCanTouchUjian(caller, ujianId))) {
 					return { ok: false as const, error: "Forbidden" };
 				}
@@ -347,123 +318,22 @@ export const mutateSesiServer = createServerFn({ method: "POST" })
 				return { ok: false as const, error: "Forbidden" };
 			}
 
-			let upsertItem: SesiUjian | undefined;
-			let existingStatus: SesiUjian["status"] | undefined;
-			if (action === "upsert") {
-				const item = payload as SesiUjian;
-				const existing = await prisma.sesiUjian.findUnique({ where: { id: item.id } });
-				existingStatus = existing?.status;
-				const existingItem = existing ? mapSesi(existing) : undefined;
-				upsertItem = existingItem
-					? {
-							...existingItem,
-							status: item.status,
-							jawaban: existingItem.jawaban.map((answer) => {
-								const grading = item.jawaban.find((candidate) => candidate.soalId === answer.soalId);
-								return grading
-									? { ...answer, skor: grading.skor, catatanGrader: grading.catatanGrader }
-									: answer;
-							}),
-							pelanggaran: item.pelanggaran,
-						}
-					: item;
-				if (caller.role === "evaluator") {
-					if (!existingItem || existingItem.status !== "selesai") {
-						return { ok: false as const, error: "Sesi belum selesai untuk dievaluasi." };
-					}
-					upsertItem = {
-						...upsertItem,
-						status: existingItem.status,
-						pelanggaran: existingItem.pelanggaran,
-					};
-				}
-				if (upsertItem.status === "selesai") {
-					upsertItem = {
-						...(await gradeSesiServerSide(upsertItem)),
-						gradedAt: Date.now(),
-						gradedBy: caller.id,
-					};
-				} else {
-					upsertItem = { ...upsertItem, skorTotal: undefined, maxSkor: undefined };
-				}
-			}
-
 			await requireAuditLog({
 				userId: caller.id,
 				userRole: caller.role,
 				action: `sesi.${action}`,
 				entity: "sesi",
-				entityId: typeof payload === "object" && payload && "id" in payload ? String(payload.id) : undefined,
+				entityId: payload.id,
 			});
 			await prisma.$transaction(async (tx) => {
-				if (action === "remove") {
-					const targetSesi = await tx.sesiUjian.findUnique({
-						where: { id: String(payload.id) },
-						select: { ujianId: true, pesertaId: true },
-					});
-					await tx.sesiUjian.delete({ where: { id: String(payload.id) } });
-					if (targetSesi) {
-						await tx.tokenClaim.deleteMany({
-							where: { ujianId: targetSesi.ujianId, pesertaId: targetSesi.pesertaId },
-						});
-					}
-				}
-				else if (action === "bulkSet") {
-					await tx.sesiUjian.deleteMany();
-					await tx.sesiUjian.createMany({
-						data: (payload as SesiUjian[]).map((item) => ({
-							...item,
-							mulaiAt: toBigInt(item.mulaiAt),
-							selesaiAt: toBigInt(item.selesaiAt),
-							endsAt: toBigInt(item.endsAt),
-							soalIds: stringifyJson(item.soalIds),
-							soalSnapshot: stringifyJson(item.soalSnapshot),
-							jawabanOrder: stringifyJson(item.jawabanOrder),
-							jawaban: stringifyJson(item.jawaban),
-							gradedAt: toBigInt(item.gradedAt),
-							gradedBy: item.gradedBy ?? null,
-							createdAt: BigInt(item.createdAt),
-						})),
-					});
-				} else if (upsertItem) {
-					const existing = await tx.sesiUjian.findUnique({ where: { id: upsertItem.id } });
-					if (existingStatus !== "selesai" && existing?.status === "selesai") {
-						throw new Error("Sesi sudah diselesaikan oleh proses lain.");
-					}
-					if (existing?.status === "selesai" && upsertItem.status !== "selesai") {
-						throw new Error("Sesi yang sudah selesai tidak dapat dibuka kembali.");
-					}
-					const item =
-						existing?.status === "selesai"
-							? { ...upsertItem, status: "selesai" as const, selesaiAt: toNumber(existing.selesaiAt) }
-							: upsertItem;
-					const updateData: any = {
-						status: item.status,
-						selesaiAt: toBigInt(item.selesaiAt),
-						jawaban: stringifyJson(item.jawaban),
-						pelanggaran: item.pelanggaran,
-						skorTotal: item.skorTotal ?? null,
-						maxSkor: item.maxSkor ?? null,
-						gradedAt: toBigInt(item.gradedAt),
-						gradedBy: item.gradedBy ?? null,
-					};
-					const createData: any = {
-						...updateData,
-						id: item.id,
-						ujianId: item.ujianId,
-						pesertaId: item.pesertaId,
-						mulaiAt: toBigInt(item.mulaiAt),
-						endsAt: toBigInt(item.endsAt),
-						soalIds: stringifyJson(item.soalIds),
-						soalSnapshot: stringifyJson(item.soalSnapshot),
-						jawabanOrder: stringifyJson(item.jawabanOrder),
-						createdAt: BigInt(item.createdAt),
-					};
-
-					await tx.sesiUjian.upsert({
-						where: { id: item.id },
-						update: updateData,
-						create: createData,
+				const targetSesi = await tx.sesiUjian.findUnique({
+					where: { id: payload.id },
+					select: { ujianId: true, pesertaId: true },
+				});
+				await tx.sesiUjian.delete({ where: { id: payload.id } });
+				if (targetSesi) {
+					await tx.tokenClaim.deleteMany({
+						where: { ujianId: targetSesi.ujianId, pesertaId: targetSesi.pesertaId },
 					});
 				}
 			});
