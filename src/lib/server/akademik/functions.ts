@@ -32,6 +32,10 @@ async function audit(caller: any, entity: string, action: string, payload: any) 
 	}
 }
 
+function isMissingRow(error: unknown): boolean {
+	return typeof error === "object" && error !== null && "code" in error && error.code === "P2025";
+}
+
 async function requireSuperAdmin() {
 	await seedIfNeeded();
 	const caller = await requireCaller();
@@ -108,6 +112,7 @@ export const mutateUnitAkademikServer = createServerFn({ method: "POST" })
 			}
 			return { ok: true as const };
 		} catch (e: any) {
+			if (isMissingRow(e)) return { ok: false as const, error: "Unit akademik tidak ditemukan." };
 			console.error("[mutateUnitAkademikServer] Error:", e);
 			return { ok: false as const, error: "Gagal memproses data Unit Akademik. Pastikan data valid." };
 		}
@@ -164,10 +169,11 @@ export const mutateTahunAkademikServer = createServerFn({ method: "POST" })
 						error: `Tahun Akademik tidak dapat dihapus karena masih memiliki ${semCount} Semester di bawahnya.`,
 					};
 				}
-				await prisma.tahunAkademik.delete({ where: { id } }).catch(() => {});
+				await prisma.tahunAkademik.delete({ where: { id } });
 			}
 			return { ok: true as const };
 		} catch (e: any) {
+			if (isMissingRow(e)) return { ok: false as const, error: "Tahun Akademik tidak ditemukan." };
 			console.error("[mutateTahunAkademikServer] Error:", e);
 			return { ok: false as const, error: "Gagal memproses data Tahun Akademik." };
 		}
@@ -205,16 +211,18 @@ export const mutateSemesterServer = createServerFn({ method: "POST" })
 				const id = payload.id;
 				const ujianCount = await prisma.ujian.count({ where: { semesterId: id } });
 				const matkulCount = await prisma.mataKuliah.count({ where: { semesterId: id } });
-				if (ujianCount > 0 || matkulCount > 0) {
+				const kelasCount = await prisma.penawaranMataKuliah.count({ where: { semesterId: id } });
+				if (ujianCount > 0 || matkulCount > 0 || kelasCount > 0) {
 					return {
 						ok: false as const,
-						error: `Semester tidak dapat dihapus karena masih digunakan oleh ${ujianCount} Paket Ujian dan ${matkulCount} Mata Kuliah.`,
+						error: `Semester tidak dapat dihapus karena masih digunakan oleh ${ujianCount} Paket Ujian, ${matkulCount} Mata Kuliah, dan ${kelasCount} Kelas.`,
 					};
 				}
-				await prisma.semester.delete({ where: { id } }).catch(() => {});
+				await prisma.semester.delete({ where: { id } });
 			}
 			return { ok: true as const };
 		} catch (e: any) {
+			if (isMissingRow(e)) return { ok: false as const, error: "Semester tidak ditemukan." };
 			console.error("[mutateSemesterServer] Error:", e);
 			return { ok: false as const, error: "Gagal memproses data Semester." };
 		}
@@ -263,17 +271,27 @@ export const mutateMataKuliahServer = createServerFn({ method: "POST" })
 				});
 			} else if (action === "remove") {
 				const id = payload.id;
-				const ujianCount = await prisma.ujian.count({ where: { mataKuliahId: id } });
-				if (ujianCount > 0) {
+				const used = await prisma.$transaction(async (tx) => {
+					const counts: [number, string][] = [
+						[await tx.penawaranMataKuliah.count({ where: { mataKuliahId: id } }), "kelas"],
+						[await tx.modul.count({ where: { mataKuliahId: id } }), "modul"],
+						[await tx.topik.count({ where: { mataKuliahId: id } }), "topik"],
+						[await tx.ujian.count({ where: { OR: [{ mataKuliahId: id }, { penawaran: { mataKuliahId: id } }] } }), "paket ujian"],
+					];
+					const found = counts.filter(([count]) => count > 0);
+					if (found.length === 0) await tx.mataKuliah.delete({ where: { id } });
+					return found.map(([count, label]) => `${count} ${label}`).join(", ");
+				});
+				if (used) {
 					return {
 						ok: false as const,
-						error: `Mata Kuliah tidak dapat dihapus karena masih digunakan oleh ${ujianCount} Paket Ujian.`,
+						error: `Mata Kuliah tidak dapat dihapus karena masih memiliki ${used}.`,
 					};
 				}
-				await prisma.mataKuliah.delete({ where: { id } }).catch(() => {});
 			}
 			return { ok: true as const };
 		} catch (e: any) {
+			if (isMissingRow(e)) return { ok: false as const, error: "Mata Kuliah tidak ditemukan." };
 			console.error("[mutateMataKuliahServer] Error:", e);
 			return { ok: false as const, error: "Gagal memproses data Mata Kuliah." };
 		}
@@ -293,14 +311,21 @@ export const mutatePenawaranMataKuliahServer = createServerFn({ method: "POST" }
 			await audit(caller, "penawaranMataKuliah", data.action, data.payload);
 			if (data.action === "upsert") {
 				const item = data.payload as PenawaranMataKuliah;
+				const current = await prisma.penawaranMataKuliah.findUnique({ where: { id: item.id } });
+				// Form menyimpan data kelas lebih dulu, lalu anggotanya. Kelas yang tidak berubah
+				// tidak boleh terkunci, supaya anggota selalu dapat ditambah.
+				const changed = !current || current.mataKuliahId !== item.mataKuliahId
+					|| current.semesterId !== (item.semesterId ?? null) || current.kodeKelas !== item.kodeKelas.trim();
+				if (!changed) return { ok: true as const };
 				const lockedExam = await prisma.ujian.findFirst({
 					where: {
 						penawaranId: item.id,
-						OR: [{ status: "published" }, { sesi: { some: { status: "sedang" } } }],
+						status: "published",
+						OR: [{ endAt: null }, { endAt: { gt: BigInt(Date.now()) } }],
 					},
-					select: { id: true },
+					select: { nama: true },
 				});
-				if (lockedExam) return { ok: false as const, error: "Kelas tidak dapat diubah karena sudah dipublikasikan atau sedang berjalan." };
+				if (lockedExam) return { ok: false as const, error: `Data kelas tidak dapat diubah selama ujian "${lockedExam.nama}" belum berakhir. Anggota kelas tetap dapat ditambah.` };
 				const mataKuliah = await prisma.mataKuliah.findUnique({ where: { id: item.mataKuliahId }, select: { id: true } });
 				if (!mataKuliah) return { ok: false as const, error: "Mata Kuliah tidak ditemukan." };
 				if (item.semesterId) {
@@ -319,6 +344,7 @@ export const mutatePenawaranMataKuliahServer = createServerFn({ method: "POST" }
 			}
 			return { ok: true as const };
 		} catch (error) {
+			if (isMissingRow(error)) return { ok: false as const, error: "Kelas mata kuliah tidak ditemukan." };
 			console.error("[mutatePenawaranMataKuliahServer]", error);
 			return { ok: false as const, error: "Gagal memproses penawaran mata kuliah." };
 		}

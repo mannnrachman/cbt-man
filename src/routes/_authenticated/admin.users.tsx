@@ -9,6 +9,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -258,7 +259,7 @@ function UsersPage() {
               Hapus Pengguna
             </DialogTitle>
             <DialogDescription>
-              Apakah Anda yakin ingin menghapus akun admin ini secara permanen?
+              Apakah Anda yakin ingin menghapus akun ini secara permanen? Akun yang pernah membuat ujian tidak dapat dihapus; nonaktifkan lewat tombol edit.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="mt-4">
@@ -343,6 +344,7 @@ function UserDialog({
           role: form.role,
           aktif: form.aktif,
           allowedTopikIds: editing?.allowedTopikIds ?? [],
+          mataKuliahIds: editing?.mataKuliahIds ?? [],
           unitId: form.unitId === "none" || !form.unitId ? undefined : form.unitId,
           detail: editing?.detail,
           createdAt: editing?.createdAt ?? Date.now(),
@@ -426,6 +428,12 @@ function UserDialog({
               onChange={(e) => setForm({ ...form, password: e.target.value })}
             />
           </div>
+          {editing && (
+            <div className="flex items-center justify-between gap-4">
+              <Label htmlFor="user-aktif">Akun aktif</Label>
+              <Switch id="user-aktif" checked={form.aktif} onCheckedChange={(aktif) => setForm({ ...form, aktif })} />
+            </div>
+          )}
         </div>
         <DialogFooter>
           <Button variant="ghost" onClick={() => onOpenChange(false)} disabled={isSaving}>

@@ -15,11 +15,11 @@ import { Label } from "@/components/ui/label";
 import {
   downloadBackup,
   importBackup,
+  inspectBackup,
   resetAllData,
-  backupSummary,
-  BackupSchema,
-  type Backup,
+  type BackupPreview,
 } from "@/lib/cbt/backup";
+import { BackupFormatError, type BackupIssue } from "@/lib/cbt/backup-format";
 import { ensureSeed } from "@/lib/cbt/seed";
 import { Download, Upload, Trash2, AlertTriangle, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
@@ -29,53 +29,43 @@ export const Route = createFileRoute("/_authenticated/admin/tools")({
   component: ToolsPage,
 });
 
-type ValidationIssue = { path: string; message: string; code?: string };
-
 function ToolsPage() {
   const fileRef = useRef<HTMLInputElement>(null);
-  const [preview, setPreview] = useState<Backup | null>(null);
-  const [validationErrors, setValidationErrors] = useState<ValidationIssue[] | null>(null);
+  const [preview, setPreview] = useState<BackupPreview | null>(null);
+  const [validationErrors, setValidationErrors] = useState<BackupIssue[] | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
   const [confirmText, setConfirmText] = useState("");
+  const [isReading, setIsReading] = useState(false);
   const [isRestoring, setIsRestoring] = useState(false);
   const [isResetting, setIsResetting] = useState(false);
   const [isSeeding, setIsSeeding] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
 
-  function handleFile(e: React.ChangeEvent<HTMLInputElement>) {
+  async function handleFile(e: React.ChangeEvent<HTMLInputElement>) {
     const f = e.target.files?.[0];
+    e.target.value = "";
     if (!f) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      let json: unknown;
-      try {
-        json = JSON.parse(String(reader.result));
-      } catch {
-        toast.error("File bukan JSON yang valid");
-        return;
-      }
-      const parsed = BackupSchema.safeParse(json);
-      if (!parsed.success) {
-        const issues: ValidationIssue[] = parsed.error.issues.map((iss) => ({
-          path: iss.path.length ? iss.path.join(".") : "(root)",
-          message: iss.message,
-          code: iss.code,
-        }));
-        setValidationErrors(issues);
-        toast.error("Struktur backup tidak valid");
-        return;
-      }
-      setPreview(parsed.data);
+    setIsReading(true);
+    try {
+      setPreview(await inspectBackup(f));
       setValidationErrors(null);
-    };
-    reader.readAsText(f);
+    } catch (error) {
+      if (error instanceof BackupFormatError) setValidationErrors(error.issues);
+      toast.error(error instanceof BackupFormatError ? error.message : "Berkas backup gagal dibaca");
+    } finally {
+      setIsReading(false);
+    }
   }
 
   async function handleDownloadBackup() {
     setIsDownloading(true);
     try {
-      await downloadBackup();
-      toast.success("Pencadangan berhasil diunduh.");
+      const { missingFiles } = await downloadBackup();
+      if (missingFiles > 0) {
+        toast.warning(`Backup diunduh, tetapi ${missingFiles} file media tidak ditemukan di server dan tidak ikut.`);
+      } else {
+        toast.success("Backup berhasil diunduh.");
+      }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Gagal mengunduh backup");
     } finally {
@@ -87,9 +77,15 @@ function ToolsPage() {
     if (!preview || isRestoring) return;
     setIsRestoring(true);
     try {
-      await importBackup(preview);
-      toast.success("Restore berhasil! Aplikasi akan disegarkan...");
-      setTimeout(() => window.location.reload(), 1500);
+      const { clearedSemester } = await importBackup(preview.file);
+      if (clearedSemester > 0) {
+        toast.warning(
+          `Restore berhasil, tetapi ${clearedSemester} rujukan semester dikosongkan karena backup lama ini tidak memuat data semester.`,
+        );
+      } else {
+        toast.success("Restore berhasil! Aplikasi akan disegarkan...");
+      }
+      setTimeout(() => window.location.reload(), clearedSemester > 0 ? 6000 : 1500);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Gagal memulihkan backup");
       setIsRestoring(false);
@@ -105,8 +101,7 @@ function ToolsPage() {
     setIsResetting(true);
     try {
       await resetAllData();
-      await ensureSeed();
-      toast.success("Database berhasil dikosongkan! Memuat data awal...");
+      toast.success("Database berhasil dikosongkan. Akun Anda tetap dapat dipakai.");
       setTimeout(() => window.location.reload(), 1500);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Gagal mengatur ulang database");
@@ -140,7 +135,7 @@ function ToolsPage() {
         <div className="space-y-2">
           <h2 id="backup-heading" className="text-lg font-semibold text-foreground">Pencadangan Data</h2>
           <p className="text-sm text-muted-foreground leading-relaxed">
-            Amankan data aplikasi secara berkala atau pulihkan dari cadangan sebelumnya. Cadangan mencakup seluruh pengguna, soal, ujian, dan konfigurasi.
+            Amankan data aplikasi secara berkala atau pulihkan dari cadangan sebelumnya. Cadangan mencakup seluruh pengguna, data akademik, soal, ujian, hasil, file media, audit log, dan konfigurasi.
           </p>
         </div>
         <div role="region" aria-labelledby="backup-heading" className="bg-card rounded-lg border border-border overflow-hidden divide-y divide-border">
@@ -159,7 +154,7 @@ function ToolsPage() {
             </div>
             <div className="shrink-0">
               <Button onClick={handleDownloadBackup} disabled={isDownloading} className="w-full sm:w-auto">
-                Unduh Backup
+                {isDownloading ? "Menyiapkan backup..." : "Unduh Backup"}
               </Button>
             </div>
           </div>
@@ -185,8 +180,8 @@ function ToolsPage() {
 
                 onChange={handleFile}
               />
-              <Button variant="outline" onClick={() => fileRef.current?.click()} className="w-full sm:w-auto bg-card">
-                Pilih Berkas JSON...
+              <Button variant="outline" onClick={() => fileRef.current?.click()} disabled={isReading} className="w-full sm:w-auto bg-card">
+                {isReading ? "Memeriksa berkas..." : "Pilih Berkas JSON..."}
               </Button>
             </div>
           </div>
@@ -234,7 +229,7 @@ function ToolsPage() {
                 </div>
                 <h3 className="text-sm font-semibold text-destructive">Zona Berbahaya: Hapus Semua Data</h3>
               </div>
-              <p className="text-label font-medium text-destructive pl-8">Tindakan ini akan mengosongkan seluruh pangkalan data. Tidak dapat dibatalkan!</p>
+              <p className="text-label font-medium text-destructive pl-8">Tindakan ini akan mengosongkan seluruh pangkalan data dan file unggahan, kecuali akun Anda dan audit log. Tidak dapat dibatalkan!</p>
 
             </div>
             <div className="shrink-0">
@@ -253,7 +248,7 @@ function ToolsPage() {
           <DialogHeader>
             <DialogTitle>Preview restore</DialogTitle>
             <DialogDescription>
-              Data berikut akan menggantikan data saat ini. Jika backup memuat berkas, media lama juga diganti sepenuhnya.
+              Data berikut akan menggantikan data saat ini. Jika backup memuat berkas, media lama juga diganti sepenuhnya. Audit log yang ada tetap disimpan. Semua pengguna perlu masuk kembali.
             </DialogDescription>
           </DialogHeader>
           {preview && (
@@ -262,7 +257,7 @@ function ToolsPage() {
                 Diekspor: {new Date(preview.exportedAt).toLocaleString()}
               </div>
               <ul className="grid grid-cols-2 gap-1">
-                {Object.entries(backupSummary(preview)).map(([k, v]) => (
+                {Object.entries(preview.summary).map(([k, v]) => (
                   <li key={k} className="flex justify-between">
                     <span className="text-muted-foreground capitalize">{k}</span>
                     <span className="font-mono">{v}</span>
@@ -275,7 +270,7 @@ function ToolsPage() {
             <Button variant="ghost" onClick={() => setPreview(null)}>
               Batal
             </Button>
-            <Button onClick={doRestore} disabled={isRestoring}>Terapkan restore</Button>
+            <Button onClick={doRestore} disabled={isRestoring}>{isRestoring ? "Memulihkan..." : "Terapkan restore"}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -294,7 +289,8 @@ function ToolsPage() {
           <DialogHeader>
             <DialogTitle className="text-destructive">Reset semua data?</DialogTitle>
             <DialogDescription>
-              Semua pengguna, soal, ujian, dan sesi akan terhapus. Ketik <strong>HAPUS</strong>{" "}
+              Semua pengguna lain, data akademik, soal, ujian, hasil, pengaturan, dan file unggahan akan terhapus.
+              Akun Anda dan audit log tetap ada. Ketik <strong>HAPUS</strong>{" "}
               untuk konfirmasi.
             </DialogDescription>
           </DialogHeader>

@@ -6,9 +6,72 @@ import { requireCaller, requireAdminResult, seedIfNeeded } from "../db/auth";
 import { hashPassword } from "@/lib/cbt/hash";
 import { stringifyJson, parseJson } from "../db/json";
 import { publicUser, upsertUserSchema } from "../repos/mappers";
-import type { User, PublicUser } from "@/lib/cbt/types";
+import type { Role, User, PublicUser } from "@/lib/cbt/types";
+import type { Prisma } from "@prisma/client";
+import { isOperatorRole } from "@/lib/cbt/roles";
 
 import { requireAuditLog } from "../db/audit";
+
+/** Penolakan yang pesannya aman dan berguna ditampilkan ke pengguna. */
+class UserRuleError extends Error {}
+
+function userError(error: unknown): { ok: false; error: string } {
+	if (error instanceof UserRuleError) return { ok: false, error: error.message };
+	if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002")
+		return { ok: false, error: "Username sudah dipakai akun lain." };
+	console.error("Failed to change user", error);
+	return { ok: false, error: "Gagal menyimpan perubahan pengguna. Muat ulang lalu coba lagi." };
+}
+
+/** Satu akun tidak boleh berpindah antara peserta dan staf, misalnya lewat impor Excel peserta. */
+function assertRoleAllowed(from: Role | undefined, to: Role): void {
+	if (from && (from === "mahasiswa") !== (to === "mahasiswa"))
+		throw new UserRuleError("Akun tidak dapat dipindahkan antara peserta dan staf.");
+}
+
+/** Dipanggil setelah perubahan, di transaksi yang sama, agar perubahan bersamaan tidak lolos. */
+async function assertActiveSuperAdmin(tx: Prisma.TransactionClient): Promise<void> {
+	if ((await tx.user.count({ where: { role: "super_admin", aktif: true } })) === 0)
+		throw new UserRuleError("Super Admin aktif terakhir tidak dapat dihapus, dinonaktifkan, atau diganti perannya.");
+}
+
+async function removeUsers(tx: Prisma.TransactionClient, ids: string[]): Promise<void> {
+	const users = await tx.user.findMany({
+		where: { id: { in: ids } },
+		select: {
+			id: true, namaLengkap: true,
+			_count: { select: { createdUjians: true, sesi: true } },
+		},
+	});
+	if (ids.length === 0 || users.length !== new Set(ids).size)
+		throw new UserRuleError("Pengguna tidak ditemukan. Muat ulang halaman lalu coba lagi.");
+
+	const used = users.filter((user) => user._count.createdUjians + user._count.sesi > 0);
+	if (used.length) {
+		const names = used.map(({ namaLengkap, _count }) => `${namaLengkap} (${[
+			_count.createdUjians && `${_count.createdUjians} ujian`,
+			_count.sesi && `${_count.sesi} hasil ujian`,
+		].filter(Boolean).join(", ")})`);
+		throw new UserRuleError(`Tidak ada akun yang dihapus karena masih memiliki data: ${names.join(", ")}. Nonaktifkan akun tersebut.`);
+	}
+
+	for (const id of ids) {
+		const marker = { contains: JSON.stringify(id) };
+		const classes = await tx.penawaranMataKuliah.findMany({
+			where: { OR: [{ pesertaIds: marker }, { pengampuIds: marker }] },
+			select: { id: true, pesertaIds: true, pengampuIds: true },
+		});
+		for (const item of classes) {
+			const without = (value: string) => stringifyJson(parseJson<string[]>(value, []).filter((entry) => entry !== id));
+			await tx.penawaranMataKuliah.update({
+				where: { id: item.id },
+				data: { pesertaIds: without(item.pesertaIds), pengampuIds: without(item.pengampuIds) },
+			});
+		}
+	}
+	await tx.user.deleteMany({ where: { id: { in: ids } } });
+	await assertActiveSuperAdmin(tx);
+}
 
 export const revokeUserSessionsServer = createServerFn({ method: "POST" })
 	.validator(z.object({ userId: z.string().min(1) }))
@@ -39,6 +102,7 @@ export const upsertUserServer = createServerFn({ method: "POST" })
 			}
 
 			const existing = await prisma.user.findUnique({ where: { id: data.id } });
+			assertRoleAllowed(existing?.role, data.role);
 			if (!existing && !data.newPassword) {
 				return {
 					ok: false as const,
@@ -57,46 +121,46 @@ export const upsertUserServer = createServerFn({ method: "POST" })
 				entityId: data.id,
 			});
 
-			const saved = await prisma.user.upsert({
-				where: { id: data.id },
-				update: {
-					username: data.username,
-					passwordHash,
-					namaLengkap: data.namaLengkap,
-					role: data.role,
-					allowedTopikIds: stringifyJson(data.allowedTopikIds),
-					unitId: data.unitId ?? null,
+			const saved = await prisma.$transaction(async (tx) => {
+				const row = await tx.user.upsert({
+					where: { id: data.id },
+					update: {
+						username: data.username,
+						passwordHash,
+						namaLengkap: data.namaLengkap,
+						role: data.role,
+						allowedTopikIds: stringifyJson(data.allowedTopikIds),
+						unitId: data.unitId ?? null,
 
-					mataKuliahIds: stringifyJson(data.mataKuliahIds),
-					detail: data.detail ?? null,
-					aktif: data.aktif,
-				},
-				create: {
-					id: data.id,
-					username: data.username,
-					passwordHash,
-					namaLengkap: data.namaLengkap,
-					role: data.role,
-					allowedTopikIds: stringifyJson(data.allowedTopikIds),
-					unitId: data.unitId ?? null,
+						mataKuliahIds: stringifyJson(data.mataKuliahIds),
+						detail: data.detail ?? null,
+						aktif: data.aktif,
+					},
+					create: {
+						id: data.id,
+						username: data.username,
+						passwordHash,
+						namaLengkap: data.namaLengkap,
+						role: data.role,
+						allowedTopikIds: stringifyJson(data.allowedTopikIds),
+						unitId: data.unitId ?? null,
 
-					mataKuliahIds: stringifyJson(data.mataKuliahIds),
-					detail: data.detail ?? null,
-					aktif: data.aktif,
-					createdAt: BigInt(data.createdAt ?? Date.now()),
-				},
+						mataKuliahIds: stringifyJson(data.mataKuliahIds),
+						detail: data.detail ?? null,
+						aktif: data.aktif,
+						createdAt: BigInt(data.createdAt ?? Date.now()),
+					},
+				});
+				await assertActiveSuperAdmin(tx);
+				if (existing?.aktif === true && data.aktif === false) {
+					await tx.session.deleteMany({ where: { userId: data.id } });
+				}
+				return row;
 			});
-
-			if (existing?.aktif === true && data.aktif === false) {
-				await deleteSessionsForUser(data.id);
-			}
 
 			return { ok: true as const, user: publicUser(saved) };
 		} catch (err) {
-			return {
-				ok: false as const,
-				error: err instanceof Error ? err.message : String(err),
-			};
+			return userError(err);
 		}
 	});
 
@@ -179,36 +243,19 @@ export const mutateUserServer = createServerFn({ method: "POST" })
 			});
 
 			await prisma.$transaction(async (tx) => {
-				if (action === "remove")
-					await tx.user.delete({ where: { id: String(payload.id) } });
-				else if (action === "bulkRemove") {
-					if (Array.isArray(payload.ids) && payload.ids.length > 0) {
-						await tx.user.deleteMany({ where: { id: { in: payload.ids } } });
-					}
-				}
+				if (action === "remove") await removeUsers(tx, [String(payload.id)]);
+				else if (action === "bulkRemove") await removeUsers(tx, Array.isArray(payload.ids) ? payload.ids.map(String) : []);
 				else if (action === "bulkSet") {
-					await tx.user.deleteMany();
-					for (const item of payload as User[]) {
-						await tx.user.create({
-							data: {
-								...item,
-								allowedTopikIds: stringifyJson(item.allowedTopikIds),
-								unitId: item.unitId ?? null,
-
-								mataKuliahIds: stringifyJson(item.mataKuliahIds),
-								detail: item.detail ?? null,
-								createdAt: BigInt(item.createdAt),
-							},
-						});
-					}
+					throw new UserRuleError("Penggantian seluruh pengguna hanya dapat dilakukan lewat pemulihan backup.");
 				} else {
 					const item = payload as User;
 					const prev = await tx.user.findUnique({
 						where: { id: item.id },
-						select: { aktif: true, passwordHash: true },
+						select: { aktif: true, passwordHash: true, role: true },
 					});
+					assertRoleAllowed(prev?.role, item.role);
 					if (!prev && !item.passwordHash) {
-						throw new Error("Password wajib diisi untuk akun baru");
+						throw new UserRuleError("Password wajib diisi untuk akun baru");
 					}
 					const nextPasswordHash = item.passwordHash || prev?.passwordHash || "";
 					await tx.user.upsert({
@@ -243,14 +290,12 @@ export const mutateUserServer = createServerFn({ method: "POST" })
 					if (prev?.aktif === true && item.aktif === false) {
 						await tx.session.deleteMany({ where: { userId: item.id } });
 					}
+					await assertActiveSuperAdmin(tx);
 				}
 			});
 			return { ok: true as const };
 		} catch (err) {
-			return {
-				ok: false as const,
-				error: err instanceof Error ? err.message : String(err),
-			};
+			return userError(err);
 		}
 	});
 

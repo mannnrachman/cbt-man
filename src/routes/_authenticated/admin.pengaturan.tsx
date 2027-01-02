@@ -37,7 +37,8 @@ function PengaturanPage() {
       toast.error(parsed.error.issues[0]?.message ?? "Konfigurasi tidak valid");
       return;
     }
-    configRepo.set(parsed.data);
+    const { roleAccess: _roleAccess, ...settings } = parsed.data;
+    configRepo.set(settings);
     const result = await configRepo.flush();
     if (result.ok) toast.success("Pengaturan disimpan.");
   }

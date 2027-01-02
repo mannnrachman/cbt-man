@@ -55,14 +55,17 @@ test("readiness retains dependency failure status without disclosing internals",
 });
 
 test("restore and reset roll back when their completion audit fails", async () => {
-  for (const operation of ["importBackupServer", "resetAllDataServer"]) {
+  for (const operation of ["restoreBackup", "resetAllDataServer"]) {
     const events = [];
-    const tx = new Proxy({}, { get: () => ({ async deleteMany() {}, async create() {} }) });
+    const tx = new Proxy({}, { get: () => ({
+      async deleteMany() {}, async create() {}, async createMany() {}, async findMany() { return []; },
+      async updateMany() { return { count: 1 }; },
+    }) });
     const prisma = { async $transaction(run) {
       try { await run(tx); events.push("commit"); }
       catch (error) { events.push("rollback-db"); throw error; }
     } };
-    const functions = load("../../src/lib/server/backup/functions.ts", {
+    const dependencies = {
       "@tanstack/react-start": { createServerFn: () => ({ validator() { return this; }, handler: (fn) => fn }) },
       zod: { z },
       "../db/prisma": { prisma },
@@ -73,22 +76,33 @@ test("restore and reset roll back when their completion audit fails", async () =
         return { ok: false, error: "Audit failed" };
       } },
       "../db/json": { stringifyJson: JSON.stringify },
-      "../repos/snapshot": {},
+      "../repos/mappers": { parseRoleAccess: () => ({}) },
+      "@/lib/cbt/backup-format": {
+        BackupFormatError: Error,
+        async *readBackup() {
+          yield { section: "files" };
+          yield { section: "config", config: {} };
+          yield { section: "users", item: {
+            role: "super_admin", aktif: true, createdAt: 1,
+            passwordHash: `pbkdf2$100000$${"A".repeat(22)}==$${"A".repeat(43)}=`,
+          } };
+        },
+      },
       "@/lib/cbt/sanitize": { sanitizeHtml: (html) => html, sanitizeSoal: (soal) => soal },
-      "../repos/mappers": {},
       "../files/functions": {
-        fileBackupSchema: z.object({}),
         withFileOperationLock: (run) => run(),
-        stageFileRestore: async () => ({}),
+        stageFileRestore: async (items) => { for await (const _ of items); return {}; },
         promoteFileRestore: async () => events.push("promote-files"),
         rollbackFileRestore: async () => events.push("rollback-files"),
         finalizeFileRestore: async () => events.push("cleanup"),
       },
-    });
-    const data = { users: [], unitAkademik: [], mataKuliah: [], modul: [], topik: [], soal: [], ujian: [], penawaran: [], token: [], tokenClaims: [], sesi: [], config: {}, files: [] };
-    await assert.rejects(functions[operation]({ data }), /Audit failed/);
-    assert.deepEqual(events, operation === "importBackupServer"
-      ? ["promote-files", "rollback-db", "rollback-files"] : ["rollback-db"]);
+    };
+    const archive = load("../../src/lib/server/backup/archive.ts", dependencies);
+    const run = operation === "restoreBackup"
+      ? () => archive.restoreBackup({}, { id: "admin", role: "super_admin" })
+      : load("../../src/lib/server/backup/functions.ts", { ...dependencies, "./archive": archive })[operation];
+    await assert.rejects(run(), /Audit failed/);
+    assert.deepEqual(events, ["promote-files", "rollback-db", "rollback-files"]);
   }
 });
 
@@ -134,6 +148,8 @@ test("file read locks can overlap while writes stay exclusive", async () => {
     "@/lib/server/db/session": { readSessionToken() { return null; }, validateSession: async () => null },
     "@/lib/server/db/auth": { pesertaCanTouchUjian: async () => false },
     "@/lib/cbt/roles": {},
+    "@/lib/cbt/backup-format": {},
+    "@/lib/cbt/file-extension": {},
     "@/lib/server/repos/mappers": {},
     "@/lib/server/repos/snapshot": {},
   });

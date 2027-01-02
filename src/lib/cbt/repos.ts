@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { getCbtSnapshot, getPublicBootConfigServer } from "@/lib/server/snapshot/functions";
-import { claimExamToken as claimExamTokenServer, saveConfigServer, mutateUjianServer, mutateTokenServer } from "@/lib/server/ujian/functions";
+import { claimExamToken as claimExamTokenServer, mutateUjianServer, mutateTokenServer } from "@/lib/server/ujian/functions";
+import { saveSettingsServer } from "@/lib/server/config/functions";
 import { mutateUserServer } from "@/lib/server/users/functions";
 import { mutateModulServer, mutateTopikServer, mutateSoalServer } from "@/lib/server/modul/functions";
 import { mutateSesiServer, createSesiServer, getParticipantSesiStateServer, saveParticipantSesiServer, deleteAllExamSessionsServer } from "@/lib/server/sesi/functions";
@@ -336,6 +337,10 @@ function createRepo<T extends { id: string }>(
 			setList(getList().filter((item) => item.id !== id));
 			enqueue("remove", { id });
 		},
+		/** Hanya dari cache, untuk baris yang sudah dihapus server; `remove` akan menghapusnya dua kali. */
+		forget(id: string): void {
+			setList(getList().filter((item) => item.id !== id));
+		},
 		bulkSet(items: T[]): void {
 			setList(items.slice());
 			enqueue("bulkSet", items);
@@ -434,11 +439,12 @@ export const penawaranRepo = {
 		const item = cache.penawaran.find((value) => value.id === id);
 		return item ? { ...item, pengampuIds: [...item.pengampuIds], pesertaIds: [...item.pesertaIds] } : undefined;
 	},
-	updateMembership(item: PenawaranMataKuliah): void {
+	updateMembership(item: PenawaranMataKuliah): Promise<MutationResult> {
 		const previous = cache.penawaran.find((value) => value.id === item.id);
 		if (!previous) {
-			notifyMutationFailure("penawaran", "Kelas mata kuliah tidak ditemukan.");
-			return;
+			const error = "Kelas mata kuliah tidak ditemukan.";
+			notifyMutationFailure("penawaran", error);
+			return Promise.resolve({ ok: false, error });
 		}
 		const expectedPengampuIds = [...previous.pengampuIds];
 		const expectedPesertaIds = [...previous.pesertaIds];
@@ -468,6 +474,7 @@ export const penawaranRepo = {
 			return { ok: false as const, error: message };
 		});
 		penawaranMembershipPending = penawaranMembershipPending.then(request, request);
+		return penawaranMembershipPending;
 	},
 };
 
@@ -537,8 +544,11 @@ export async function gradeEssay(
 
 let configPending: Promise<MutationResult> | null = null;
 
-function runConfigMutation(cfg: AppConfig): Promise<MutationResult> {
-	return saveConfigServer({ data: cfg })
+/** Hak akses role disimpan terpisah; salinan di halaman ini bisa sudah usang. */
+type AppSettings = Omit<AppConfig, "roleAccess">;
+
+function runConfigMutation(cfg: AppSettings): Promise<MutationResult> {
+	return saveSettingsServer({ data: cfg })
 		.then((result) => {
 			if (!result.ok) notifyMutationFailure("config", result.error);
 			return result;
@@ -554,8 +564,8 @@ export const configRepo = {
 	get(): AppConfig {
 		return cache.config;
 	},
-	set(cfg: AppConfig): void {
-		cache.config = cfg;
+	set(cfg: AppSettings): void {
+		cache.config = { ...cache.config, ...cfg };
 		configPending = Promise.resolve(configPending).then(() =>
 			runConfigMutation(cfg),
 		);

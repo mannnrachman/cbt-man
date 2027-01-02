@@ -5,7 +5,6 @@ import { z } from "zod";
 import { prisma } from "../db/prisma";
 import { 
 	requireCaller, 
-	requireAdminResult,
 	seedIfNeeded,
 	operatorHasNav,
 	operatorCanTouchUjian,
@@ -18,7 +17,7 @@ import { isExamManagerRole, isOperatorRole } from "@/lib/cbt/roles";
 import { requireAuditLog, writeAuditLog } from "../db/audit";
 import { Prisma } from "@prisma/client";
 import { stringifyJson, toBigInt, parseJson } from "../db/json";
-import { mapToken, mapUjian, parseRoleAccess } from "../repos/mappers";
+import { mapToken, mapUjian } from "../repos/mappers";
 import { parsePayload, tokenWriteSchema, ujianColumns, ujianWriteSchema } from "../repos/write-schemas";
 import { plainText } from "@/lib/cbt/sanitize";
 import { getKeyError } from "@/lib/cbt/scoring";
@@ -684,55 +683,4 @@ export const fetchUjianByIdServer = createServerFn({ method: "POST" })
 		}
 
 		return { ok: true as const, ujian: mapUjian(row) };
-	});
-
-export const getFullConfigServer = createServerFn({ method: "GET" }).handler(
-	async () => {
-		const caller = await requireCaller();
-		if (!caller || caller.role !== "super_admin") return null;
-		const row = await prisma.appConfig.findUnique({ where: { id: "app" } });
-		if (!row) return null;
-		return {
-			appName: row.appName,
-			appLogo: row.appLogo,
-			appDeskripsi: row.appDeskripsi,
-			pesanLogin: row.pesanLogin,
-			mobileLock: row.mobileLock,
-			multiDevice: row.multiDevice,
-			roleAccess: parseRoleAccess(row.roleAccess),
-		};
-	}
-);
-export const saveConfigServer = createServerFn({ method: "POST" })
-	.validator(
-		z.object({
-			appName: z.string(),
-			appLogo: z.string().optional(),
-			appDeskripsi: z.string(),
-			pesanLogin: z.string(),
-			mobileLock: z.boolean(),
-			multiDevice: z.boolean(),
-			roleAccess: z.record(z.string(), z.array(z.string())),
-		}),
-	)
-	.handler(async ({ data }) => {
-		try {
-			const auth = await requireAdminResult();
-			if (!auth.ok) return { ok: false as const, error: auth.error };
-			await prisma.appConfig.upsert({
-				where: { id: "app" },
-				update: { ...data, roleAccess: stringifyJson(data.roleAccess) },
-				create: {
-					id: "app",
-					...data,
-					roleAccess: stringifyJson(data.roleAccess),
-				},
-			});
-			return { ok: true as const };
-		} catch (err) {
-			return {
-				ok: false as const,
-				error: err instanceof Error ? err.message : String(err),
-			};
-		}
 	});

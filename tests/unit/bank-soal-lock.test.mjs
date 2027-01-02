@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { z } from "zod";
 import { examRuntime, HOUR } from "../helpers/exam-runtime.mjs";
 
 const soal = (id, overrides = {}) => ({
@@ -193,29 +192,6 @@ test("stored rich text is sanitized on every bank and exam write", async () => {
       assert.equal((await as("admin", exam.mutateUjianServer, { action, payload: data })).ok, true);
       assert.equal((await prisma.ujian.findUnique({ where: { id: "draf" } })).deskripsi, clean, action);
     }
-  } finally {
-    await t.close();
-  }
-});
-
-test("restoring a backup sanitizes questions and exam descriptions", async () => {
-  const t = await examRuntime();
-  const { prisma, as } = t;
-  const backup = t.server("backup/functions", {
-    "../files/functions": { fileBackupSchema: z.any(), exportFilesServer: async () => [] },
-  });
-  const active = 'Isi $x^2$ <b onclick="void 0">tebal</b>';
-  const clean = "Isi $x^2$ <b>tebal</b>";
-  try {
-    const passwordHash = ["pbkdf2", "1000", `${"A".repeat(22)}==`, `${"A".repeat(43)}=`].join("$");
-    await prisma.user.updateMany({ data: { passwordHash } });
-    await t.addSoal("s1", { detail: active, pembahasan: active });
-    await t.addUjian("u1", { deskripsi: active });
-    const data = await as("admin", backup.exportBackupServer);
-    assert.equal((await as("admin", backup.importBackupServer, { ...data, files: undefined })).ok, true);
-    const row = await prisma.soal.findUnique({ where: { id: "s1" } });
-    assert.deepEqual([row.detail, row.pembahasan], [clean, clean]);
-    assert.equal((await prisma.ujian.findUnique({ where: { id: "u1" } })).deskripsi, clean);
   } finally {
     await t.close();
   }

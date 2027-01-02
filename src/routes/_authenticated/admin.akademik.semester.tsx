@@ -61,7 +61,7 @@ function SemesterPage() {
       toast.error(res.error || "Gagal menghapus");
       return;
     }
-    semesterRepo.remove(id);
+    semesterRepo.forget(id);
     setItems(semesterRepo.all());
     toast.success("Semester dihapus");
   }

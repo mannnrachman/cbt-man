@@ -85,7 +85,7 @@ function MataKuliahPage() {
       toast.error(res.error || "Gagal menghapus");
       return;
     }
-    mataKuliahRepo.remove(id);
+    mataKuliahRepo.forget(id);
     setItems(mataKuliahRepo.all());
     toast.success("Mata Kuliah dihapus");
   }

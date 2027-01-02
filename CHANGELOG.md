@@ -45,6 +45,13 @@ Format ini mengikuti prinsip [Keep a Changelog](https://keepachangelog.com/id/1.
 
 ### Fixed
 
+- Backup kini memuat tahun akademik, semester, dan audit log, serta dapat diunduh dan dipulihkan di atas 32 MiB. Backup lama tetap dapat dipulihkan. Proxy perlu mengizinkan unggahan besar ke `/api/backup`.
+- Menyimpan Pengaturan tidak lagi mengubah hak akses role; kedua perubahan dicatat di audit log.
+- Mata kuliah yang masih memiliki kelas, modul, topik, atau ujian tidak dapat dihapus, dan jumlahnya disebutkan.
+- Kelas hanya terkunci selama ujian yang terbit belum berakhir; anggota selalu dapat ditambah.
+- Reset Keseluruhan mempertahankan akun Super Admin yang menjalankannya dan audit log, serta menghapus data akademik dan file unggahan.
+- Pesan gagal hapus menyebutkan penyebabnya dan hanya tampil sekali, dan ID yang dihapus dibersihkan dari daftar kelas.
+- Impor Excel peserta tidak lagi dapat mengubah akun staf menjadi peserta. Super Admin aktif terakhir tidak dapat dihapus atau dinonaktifkan, dan akun yang masih memiliki ujian atau hasil ujian tidak dapat dihapus.
 - Peserta kini dapat melihat, memulai, dan mengumpulkan ujian yang pesertanya hanya dari kelas mata kuliah.
 - Jawaban tidak lagi hilang saat koneksi putus: jawaban disimpan ulang otomatis, bertahan setelah halaman dimuat ulang, dan jumlah yang belum tersimpan ditampilkan.
 - Perubahan kelas, unit, atau prodi tidak lagi memutus ujian yang sudah dimulai, dan peserta yang sedang mengerjakan tidak dapat dikeluarkan dari kelas.

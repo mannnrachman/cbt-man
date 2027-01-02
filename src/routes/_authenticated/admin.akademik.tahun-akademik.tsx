@@ -53,7 +53,7 @@ function TahunAkademikPage() {
       toast.error(res.error || "Gagal menghapus");
       return;
     }
-    tahunAkademikRepo.remove(id);
+    tahunAkademikRepo.forget(id);
     setItems(tahunAkademikRepo.all());
     toast.success("Tahun Akademik dihapus");
   }
