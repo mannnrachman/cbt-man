@@ -12,12 +12,12 @@ export async function examRuntime() {
   const caller = () => store.getStore() ?? "admin";
   const r = runtime(prisma, caller);
   const deps = {
-    "@tanstack/react-start": { createServerFn },
+    "@tanstack/react-start": { createServerFn, createServerOnlyFn: (fn) => fn },
     "@tanstack/start-server-core": { getRequestIP: () => "127.0.0.1", setResponseHeader() {} },
     "../db/prisma": { prisma }, "@/lib/server/db/prisma": { prisma },
     "../db/auth": r.auth, "../db/audit": r.audit,
     "@/lib/cbt/rate-limit": { checkRateLimit: () => ({ ok: true }), clearRateLimit() {} },
-    "../db/session": { deleteSessionsForUser: async () => {} },
+    "../db/session": { deleteSessionsForUser: async () => {}, readSessionToken: caller },
     "@/lib/server/db/auth": r.auth,
     "@/lib/server/db/session": {
       readSessionToken: caller, validateSession: (id) => prisma.user.findUnique({ where: { id } }),

@@ -11,7 +11,7 @@ export function adminRuntime(callerId = () => "admin") {
   process.chdir(workdir);
   const { prisma } = db;
   const r = runtime(prisma, callerId);
-  const start = { "@tanstack/react-start": { createServerFn } };
+  const start = { "@tanstack/react-start": { createServerFn, createServerOnlyFn: (fn) => fn } };
   const shared = {
     ...start, "../db/prisma": { prisma }, "../db/auth": r.auth, "../db/audit": r.audit,
     "../db/json": r.json, "../repos/mappers": r.mappers,
@@ -46,10 +46,12 @@ export function adminRuntime(callerId = () => "admin") {
       "@/lib/server/db/auth": auth,
       "@/lib/server/db/same-origin": load("src/lib/server/db/same-origin.ts"),
     }).Route.server.handlers,
-    users: () => load("src/lib/server/users/functions.ts", {
+    users: (session = {}) => load("src/lib/server/users/functions.ts", {
       ...shared, "@/lib/cbt/hash": hash,
       "../db/session": {
+        readSessionToken: () => null,
         deleteSessionsForUser: async (userId) => (await prisma.session.deleteMany({ where: { userId } })).count,
+        ...session,
       },
     }),
     akademik: () => load("src/lib/server/akademik/functions.ts", {

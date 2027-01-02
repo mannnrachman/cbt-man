@@ -72,6 +72,7 @@ async function setup() {
     ...shared,
     "@/lib/cbt/exam-audience": {},
     "@/lib/cbt/rate-limit": {},
+    "../files/functions": { pastikanFileBolehDipakai: async () => {} },
     "../db/id.server": {},
   });
   const akademik = load("src/lib/server/akademik/functions.ts", {

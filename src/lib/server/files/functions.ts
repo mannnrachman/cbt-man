@@ -1,4 +1,4 @@
-import { createServerFn } from "@tanstack/react-start";
+import { createServerFn, createServerOnlyFn } from "@tanstack/react-start";
 import { uid } from "@/lib/server/db/id.server";
 import { z } from "zod";
 
@@ -140,6 +140,8 @@ async function metaPath(id: string) {
 }
 
 async function readMeta(id: string): Promise<StoredFileRecord | null> {
+  // Ejaan lain untuk berkas yang sama, misalnya "./id", tidak dikenali pemeriksaan pemakaiannya.
+  if (!/^[A-Za-z0-9_-]+$/.test(id)) return null;
   try {
     const [{ readFile }, target] = await Promise.all([fsApi(), metaPath(id)]);
     const raw = await readFile(target, "utf8");
@@ -342,6 +344,9 @@ async function fileMasihDipakai(fileId: string): Promise<boolean> {
   return false;
 }
 
+/** LIKE mengabaikan huruf besar, menganggap `_` bebas, dan cocok dengan awalan; hak akses butuh ID yang persis. */
+const rujukanTepat = (fileId: string) => new RegExp(`file://${fileId}(?![A-Za-z0-9_-])|"audioFileId":"${fileId}"`);
+
 async function operatorCanAccessFile(
   caller: UserRow,
   fileId: string,
@@ -349,45 +354,71 @@ async function operatorCanAccessFile(
 ): Promise<boolean> {
   if (caller.role === "super_admin") return true;
   if (!isOperatorRole(caller.role)) return false;
+  if (meta.uploadedBy === caller.id) return true;
   if (meta.jurusanId && meta.jurusanId !== caller.unitId) return false;
 
-  const marker = `file://${fileId}`;
+  const tepat = rujukanTepat(fileId);
+  const salinan = salinanPemakai(fileId);
   const [soals, ujians] = await Promise.all([
     prisma.soal.findMany({
       where: soalPemakai(fileId),
-      select: { topikId: true },
+      select: { topikId: true, detail: true, pembahasan: true, audioFileId: true, jawaban: { select: { detail: true } } },
     }),
     prisma.ujian.findMany({
-      where: { deskripsi: { contains: marker } },
+      where: { OR: [{ deskripsi: { contains: `file://${fileId}` } }, ...salinan.map((soalBeku) => ({ soalBeku }))] },
       select: { id: true },
     }),
   ]);
 
   for (const soal of soals) {
-    if (await operatorCanTouchTopikId(caller, soal.topikId)) return true;
+    if (tepat.test(JSON.stringify(soal)) && (await operatorCanTouchTopikId(caller, soal.topikId))) return true;
   }
-  for (const ujian of ujians) {
-    if (await operatorCanTouchUjian(caller, ujian.id)) return true;
+  for (const { id } of ujians) {
+    if (!(await operatorCanTouchUjian(caller, id))) continue;
+    const isi = await prisma.ujian.findUnique({ where: { id }, select: { deskripsi: true, soalBeku: true } });
+    if (tepat.test(JSON.stringify(isi?.deskripsi ?? "")) || tepat.test(isi?.soalBeku ?? "")) return true;
   }
 
   // Soal di bank bisa sudah diganti atau dihapus, sedangkan penilai tetap membaca salinan pada sesi.
-  const sesi = await prisma.sesiUjian.findMany({
-    where: { OR: salinanPemakai(fileId).map((soalSnapshot) => ({ soalSnapshot })) },
-    distinct: ["ujianId"],
-    select: { ujianId: true },
-  });
+  const dalamSalinan = { OR: salinan.map((soalSnapshot) => ({ soalSnapshot })) };
+  const sesi = await prisma.sesiUjian.findMany({ where: dalamSalinan, distinct: ["ujianId"], select: { ujianId: true } });
   for (const { ujianId } of sesi) {
-    if (await operatorCanTouchUjian(caller, ujianId)) return true;
+    if (!(await operatorCanTouchUjian(caller, ujianId))) continue;
+    const isi = await prisma.sesiUjian.findFirst({ where: { ujianId, ...dalamSalinan }, select: { soalSnapshot: true } });
+    if (isi && tepat.test(isi.soalSnapshot)) return true;
   }
 
   // Unreferenced files follow the file-manager list boundary.
   return (
     soals.length === 0 &&
     ujians.length === 0 &&
+    sesi.length === 0 &&
     milikOperator(caller, meta) &&
     (await operatorHasFilesAccess(caller.role))
   );
 }
+
+type IsiBerfile = { detail: string; pembahasan?: string; audioFileId?: string | null; jawaban?: { detail: string }[] };
+
+const fileDalam = (isi: IsiBerfile[]) => new Set(isi.flatMap((item) => [
+  ...extractFileIds([item.detail, item.pembahasan ?? "", ...(item.jawaban ?? []).map((j) => j.detail)].join(" ")),
+  ...(item.audioFileId ? [item.audioFileId] : []),
+]));
+
+/** Hanya file yang baru dipakai diperiksa, supaya isi lama tetap dapat disunting. Khusus server: berkas ini juga dimuat browser. */
+export const pastikanFileBolehDipakai = createServerOnlyFn(async (caller: UserRow, sesudah: IsiBerfile[], sebelum: IsiBerfile[] = []) => {
+  if (caller.role === "super_admin") return;
+  const lama = fileDalam(sebelum);
+  for (const id of fileDalam(sesudah)) {
+    if (lama.has(id)) continue;
+    const meta = await readMeta(id);
+    if (meta && !(await operatorCanAccessFile(caller, id, meta))) {
+      throw new DataError(
+        "Ada gambar atau audio milik mata kuliah lain yang tidak boleh Anda pakai. Unggah filenya sendiri, lalu simpan lagi.",
+      );
+    }
+  }
+});
 
 export const listStoredFiles = createServerFn({ method: "GET" }).handler(async () => {
   const auth = await requireFileManagerAccess();

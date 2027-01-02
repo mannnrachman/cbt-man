@@ -1,10 +1,10 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { prisma } from "../db/prisma";
-import { deleteSessionsForUser } from "../db/session";
+import { deleteSessionsForUser, readSessionToken } from "../db/session";
 import { operatorCanTouchUjian, operatorHasNav, requireCaller, requireAdminResult, seedIfNeeded } from "../db/auth";
 import { resolveOperatorScopes } from "@/lib/cbt/ujian-scope";
-import { hashPassword } from "@/lib/cbt/hash";
+import { hashPassword, verifyPassword } from "@/lib/cbt/hash";
 import { pesanGalat } from "../db/galat";
 import { stringifyJson, parseJson } from "../db/json";
 import { publicUser, upsertUserSchema } from "../repos/mappers";
@@ -74,6 +74,11 @@ async function removeUsers(tx: Prisma.TransactionClient, ids: string[]): Promise
 	await assertActiveSuperAdmin(tx);
 }
 
+/** Login yang memakai password lama berakhir, kecuali yang sedang dipakai pengubahnya. */
+async function akhiriLoginLama(tx: Prisma.TransactionClient, userId: string): Promise<void> {
+	await tx.session.deleteMany({ where: { userId, id: { not: readSessionToken() ?? "" } } });
+}
+
 export const revokeUserSessionsServer = createServerFn({ method: "POST" })
 	.validator(z.object({ userId: z.string().min(1) }))
 	.handler(async ({ data }) => {
@@ -111,8 +116,10 @@ export const upsertUserServer = createServerFn({ method: "POST" })
 				};
 			}
 
-			const passwordHash = data.newPassword
-				? await hashPassword(data.newPassword)
+			// Impor ulang daftar yang sama mengirim password yang tidak berubah; loginnya tidak perlu berakhir.
+			const gantiPassword = !!data.newPassword && !(existing && (await verifyPassword(data.newPassword, existing.passwordHash)));
+			const passwordHash = gantiPassword
+				? await hashPassword(data.newPassword!)
 				: (existing?.passwordHash ?? "");
 			await requireAuditLog({
 				userId: caller.id,
@@ -156,6 +163,7 @@ export const upsertUserServer = createServerFn({ method: "POST" })
 				if (existing?.aktif === true && data.aktif === false) {
 					await tx.session.deleteMany({ where: { userId: data.id } });
 				}
+				if (existing && gantiPassword) await akhiriLoginLama(tx, data.id);
 				return row;
 			});
 
@@ -190,24 +198,26 @@ export const patchUserTopikAccessServer = createServerFn({ method: "POST" })
 			await prisma.$transaction(async (tx) => {
 				const user = await tx.user.findUnique({
 					where: { id: data.userId },
-					select: { allowedTopikIds: true },
+					select: { allowedTopikIds: true, mataKuliahIds: true },
 				});
 				if (!user) throw new UserRuleError("Pengguna tidak ditemukan");
 
 				const allIds = (await tx.topik.findMany({ select: { id: true } })).map((topik) => topik.id);
 				const allowed = new Set(parseJson<string[]>(user.allowedTopikIds, []));
-				const next = user.allowedTopikIds === "[]" ? new Set(allIds) : allowed;
+				// Daftar kosong berarti semua topik hanya bila akun juga tidak dibatasi mata kuliah.
+				const tanpaMataKuliah = user.mataKuliahIds === "[]";
+				const next = user.allowedTopikIds === "[]" && tanpaMataKuliah ? new Set(allIds) : allowed;
 				for (const id of data.topikIds) {
 					if (data.mode === "add") next.add(id);
 					else next.delete(id);
 				}
 
-				if (next.size === 0) {
+				if (next.size === 0 && tanpaMataKuliah) {
 					throw new UserRuleError("Akses tidak boleh kosong; hapus pengguna atau nonaktifkan akun bila perlu");
 				}
 				await tx.user.update({
 					where: { id: data.userId },
-					data: { allowedTopikIds: stringifyJson(next.size === allIds.length ? [] : [...next]) },
+					data: { allowedTopikIds: stringifyJson(next.size === allIds.length && tanpaMataKuliah ? [] : [...next]) },
 				});
 			});
 			return { ok: true as const };
@@ -291,6 +301,7 @@ export const mutateUserServer = createServerFn({ method: "POST" })
 					if (prev?.aktif === true && item.aktif === false) {
 						await tx.session.deleteMany({ where: { userId: item.id } });
 					}
+					if (prev && prev.passwordHash !== nextPasswordHash) await akhiriLoginLama(tx, item.id);
 					await assertActiveSuperAdmin(tx);
 				}
 			});
