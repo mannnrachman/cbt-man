@@ -148,7 +148,7 @@ test("kerjakan submits through the narrow server action and re-hydrates authorit
   assert.ok(!/function finalizeSesi\(/.test(src), "client must not construct submitted session state");
   assert.match(
     src,
-    /await saveParticipantSession\(sesiRef\.current, true, timeUp\)/,
+    /await saveParticipantSession\(pending, perubahan, true, timeUp\)/,
     "submit must use the narrow participant server action",
   );
   assert.match(src, /await hydrateRepos\(\)/, "submit must re-hydrate the authoritative snapshot");

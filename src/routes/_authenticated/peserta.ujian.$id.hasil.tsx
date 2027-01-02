@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
-import { createFileRoute, Link, useParams } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate, useParams } from "@tanstack/react-router";
 import { AudioPlayer } from "@/components/cbt/AudioPlayer";
 import { RichView } from "@/components/cbt/RichEditor";
 import { Button } from "@/components/ui/button";
 import { useAuthStore } from "@/lib/cbt/auth-store";
-import { hydrateRepos, invalidateReposCache, refreshRepos, sesiPesertaRepo, soalBySessionId, ujianRepo } from "@/lib/cbt/repos";
+import { getParticipantSessionState, hydrateRepos, invalidateReposCache, refreshRepos, sesiPesertaRepo, soalBySessionId, ujianRepo } from "@/lib/cbt/repos";
+import type { SesiSnapshot } from "@/lib/cbt/types";
 import { jawabanBenar, statusNilai } from "@/lib/cbt/scoring";
+import { isClosedByDeadline } from "@/lib/cbt/state-machines";
 import { cn } from "@/lib/utils";
+import { toast } from "sonner";
 import { StatusBadge } from "@/components/cbt/StatusBadge";
 
 export const Route = createFileRoute("/_authenticated/peserta/ujian/$id/hasil")(
@@ -36,18 +39,54 @@ function NilaiBelumDimuat({ onLoaded }: { onLoaded: () => void }) {
 	);
 }
 
+const PERIKSA_DIBUKA_MS = 10_000;
+
+/** Pengawas dapat menambah waktu setelah sesi ditutup karena waktu habis; layar ini lalu kembali ke soal. */
+function useLanjutkanBilaDibuka(sesi: SesiSnapshot | undefined) {
+	const navigate = useNavigate();
+	// Sudah dibuka lagi sebelum halaman ini dimuat: server tetap ditanya dulu, sebab data di layar bisa sudah lama.
+	const sudahDibuka = sesi?.status === "sedang";
+	const sesiId = sesi && (sudahDibuka || isClosedByDeadline(sesi)) ? sesi.id : undefined;
+	const ujianId = sesi?.ujianId;
+	useEffect(() => {
+		if (!sesiId || !ujianId) return;
+		let aktif = true;
+		let memeriksa = false;
+		const periksa = async () => {
+			if (memeriksa) return;
+			memeriksa = true;
+			try {
+				const result = await getParticipantSessionState(sesiId);
+				if (!aktif || !result.ok || result.sesi.status !== "sedang") return;
+				invalidateReposCache();
+				await hydrateRepos();
+				if (!aktif) return;
+				if (!sudahDibuka) toast.success("Pengawas menambah waktu Anda. Ujian dilanjutkan.");
+				navigate({ to: "/peserta/ujian/$id/kerjakan", params: { id: ujianId } });
+			} catch {
+				// Pemeriksaan berikutnya mencoba lagi.
+			} finally {
+				memeriksa = false;
+			}
+		};
+		if (sudahDibuka) void periksa();
+		const timer = setInterval(periksa, PERIKSA_DIBUKA_MS);
+		return () => {
+			aktif = false;
+			clearInterval(timer);
+		};
+	}, [sesiId, ujianId, sudahDibuka, navigate]);
+}
+
 function HasilPeserta() {
 	const [, setDimuat] = useState(0);
 	const nilaiDimuat = useCallback(() => setDimuat((n) => n + 1), []);
 	const { id } = useParams({ from: "/_authenticated/peserta/ujian/$id/hasil" });
 	const user = useAuthStore((s) => s.user)!;
 	const ujian = ujianRepo.byId(id);
-	const sesi = sesiPesertaRepo
-		.all()
-		.find(
-			(s) =>
-				s.ujianId === id && s.pesertaId === user.id && s.status === "selesai",
-		);
+	const milikSaya = sesiPesertaRepo.all().filter((s) => s.ujianId === id && s.pesertaId === user.id);
+	const sesi = milikSaya.find((s) => s.status === "selesai");
+	useLanjutkanBilaDibuka(sesi ?? milikSaya.find((s) => s.status === "sedang"));
 
 	if (!ujian || !sesi) {
 		return (

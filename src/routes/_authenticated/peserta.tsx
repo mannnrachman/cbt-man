@@ -95,13 +95,15 @@ function PesertaLayout() {
 						aria-label="Keluar"
 						title="Keluar"
 						onClick={async () => {
-							if (isKerjakan) {
-								const unsaved = countBackedUpAnswers();
+							const unsaved = countBackedUpAnswers();
+							if (isKerjakan || unsaved > 0) {
 								const ok = await confirm({
-									title: "Keluar dari ujian?",
-									description: unsaved > 0
-										? `${unsaved} jawaban belum tersimpan di server dan akan hilang. Waktu akan terus berjalan.`
-										: "Waktu akan terus berjalan.",
+									title: isKerjakan ? "Keluar dari ujian?" : "Keluar sekarang?",
+									description: !isKerjakan
+										? `${unsaved} jawaban belum sempat terkirim ke server dan akan hilang dari komputer ini. Jangan keluar bila pengawas akan menambah waktu Anda.`
+										: unsaved > 0
+											? `${unsaved} jawaban belum tersimpan di server dan akan hilang. Waktu akan terus berjalan.`
+											: "Waktu akan terus berjalan.",
 									confirmLabel: "Keluar",
 									icon: <LogOut className="h-5 w-5" />,
 									destructive: false,

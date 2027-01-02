@@ -17,12 +17,15 @@ import { mutatePenawaranMembershipServer } from "@/lib/server/akademik/functions
 import { getSesiDetailServer } from "@/lib/server/snapshot/detail";
 import { toast } from "sonner";
 import { ambilDetail } from "./detail";
+import type { AnswerBackup } from "./answer-backup";
 import { pesanGagal } from "./pesan-gagal";
+import { uid } from "./storage";
 import { participantQuestionId } from "./session-answers";
 import { syncServerClock } from "./server-clock";
 import { hitungEsaiBelumDinilai, soalSesi } from "./scoring";
 import type {
 	AppConfig,
+	JawabanSesi,
 
 	Modul,
 	NavKey,
@@ -326,16 +329,30 @@ export type ParticipantSaveResult = {
 	ok: boolean;
 	/** Server menyatakan sesi sudah ditutup; hanya saat itu jawaban di layar boleh diganti. */
 	closed?: boolean;
+	/** Pengawas menghapus pengerjaan ini. */
+	dihapus?: boolean;
+	/** Belum dikumpulkan: ada soal yang di server sudah diubah layar lain. */
+	bentrok?: boolean;
+	/** Semua jawaban yang kini ada di server. */
+	tersimpan?: JawabanSesi[];
 	/** Alasan dari server. Kosong bila server tidak terjangkau. */
 	error?: string;
 	/** Batas waktu menurut server, dikirim saat pengumpulan otomatis datang terlalu awal. */
 	endsAt?: number;
 };
 
+/** Nomor urut kiriman dari halaman ini; server mengabaikan yang lebih lama. */
+const layarId = uid("ly_");
+let urutanKiriman = 0;
+
 let participantSessionPending: Promise<unknown> = Promise.resolve();
+
+const isiJawaban = ({ soalId, jawabanIds, jawabanEssay, ragu }: JawabanSesi) => ({ soalId, jawabanIds, jawabanEssay, ragu });
 
 export function saveParticipantSession(
 	sesi: SesiUjian,
+	/** Hanya soal yang diubah di layar ini. */
+	perubahan: AnswerBackup[],
 	submit = false,
 	timeUp = false,
 ): Promise<ParticipantSaveResult> {
@@ -346,19 +363,15 @@ export function saveParticipantSession(
 					sesiId: sesi.id,
 					action: submit ? "submit" : "save",
 					timeUp,
-					jawaban: sesi.jawaban.map(({ soalId, jawabanIds, jawabanEssay, ragu }) => ({
-						soalId,
-						jawabanIds,
-						jawabanEssay,
-						ragu,
-					})),
+					layar: { id: layarId, urutan: ++urutanKiriman },
+					jawaban: perubahan.map(({ dasar, ...item }) => ({ ...isiJawaban(item), dasar: dasar.map(isiJawaban) })),
 				},
 				signal: requestTimeout(),
 			});
 			if (result.ok) {
 				// Cache hanya memuat jawaban yang sudah diterima server.
 				const next = cache.sesiPeserta.slice();
-				upsertArrayItem(next, submit ? { ...sesi, status: "selesai" } : sesi);
+				upsertArrayItem(next, { ...sesi, jawaban: result.tersimpan, ...(submit && { status: "selesai" as const }) });
 				cache.sesiPeserta = next;
 			} else if ("serverNow" in result && result.serverNow !== undefined) {
 				syncServerClock(result.serverNow);

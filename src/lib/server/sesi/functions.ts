@@ -23,13 +23,35 @@ import { setResponseHeader } from "@tanstack/start-server-core";
 import { getClientIp, ipInRanges } from "@/lib/cbt/cidr";
 import { angka, MAKS_KARAKTER_ESAI } from "@/lib/cbt/batas";
 import { gradeAnswers } from "@/lib/cbt/scoring";
-import { validateParticipantAnswers } from "@/lib/cbt/session-answers";
+import { mergeParticipantAnswers, validateParticipantAnswers } from "@/lib/cbt/session-answers";
 import { uid } from "@/lib/cbt/storage";
 import { mapSoal, mapSesi, mapUjian, mapWaktuKhusus } from "../repos/mappers";
 import { bacaKumpulanSoal, simpanSoalBeku } from "./soal-beku";
 import { Prisma } from "@prisma/client";
 
 const SUBMIT_GRACE_MS = 30_000;
+
+const SESI_DIHAPUS = { ok: false as const, dihapus: true as const, error: "Pengerjaan ujian ini sudah dihapus pengawas." };
+
+/** Tepat `endsAt` hanya dipakai penutupan karena waktu habis; lihat isClosedByDeadline. */
+function waktuDitutup(endsAt: bigint | null): bigint {
+	const now = BigInt(Date.now());
+	return now === endsAt ? now + 1n : now;
+}
+
+/**
+ * Nomor kiriman terakhir tiap layar, supaya kiriman lama yang terlambat tiba tidak menimpa yang lebih baru.
+ * Cukup di memori: bila server dimulai ulang, kiriman lama itu ikut terputus.
+ */
+const kirimanTerakhir = new Map<string, Map<string, number>>();
+const LAYAR_PER_SESI = 20;
+
+function catatKiriman(sesiId: string, layar: { id: string; urutan: number }): void {
+	const perLayar = kirimanTerakhir.get(sesiId) ?? new Map<string, number>();
+	kirimanTerakhir.set(sesiId, perLayar);
+	perLayar.set(layar.id, Math.max(layar.urutan, perLayar.get(layar.id) ?? 0));
+	if (perLayar.size > LAYAR_PER_SESI) perLayar.delete(perLayar.keys().next().value!);
+}
 
 const idPayloadSchema = z.object({ id: z.string().min(1) }).strict();
 const sesiMutationSchema = z
@@ -82,7 +104,7 @@ async function closeSedangSesiWithServerGrade(sesiId: string, expiredBefore?: nu
 			where: { id: sesiId, status: "sedang", jawaban: row.jawaban, endsAt: row.endsAt },
 			data: {
 				status: "selesai",
-				selesaiAt: BigInt(expiredBefore === undefined ? Date.now() : deadline),
+				selesaiAt: expiredBefore === undefined ? waktuDitutup(row.endsAt) : BigInt(deadline),
 				jawaban: stringifyJson(scored.jawaban),
 				skorTotal: scored.skorTotal ?? null,
 				maxSkor: scored.maxSkor ?? null,
@@ -152,8 +174,8 @@ export const getParticipantSesiStateServer = createServerFn({ method: "GET" })
 			where: { id: data.sesiId },
 			select: { id: true, ujianId: true, pesertaId: true, status: true, endsAt: true },
 		});
+		if (!sesi) return SESI_DIHAPUS;
 		if (
-			!sesi ||
 			sesi.pesertaId !== caller.id ||
 			!(await pesertaCanTouchUjian(caller, sesi.ujianId))
 		) {
@@ -182,7 +204,9 @@ export const saveParticipantSesiServer = createServerFn({ method: "POST" })
 			action: z.enum(["save", "submit"]),
 			// The browser submits because its countdown ended, not because the participant asked.
 			timeUp: z.boolean().optional(),
-			jawaban: z.array(participantAnswerSchema),
+			/** Ada bila `jawaban` hanya memuat soal yang diubah layar ini, masing-masing dengan `dasar`. */
+			layar: z.object({ id: z.string().min(1).max(40), urutan: z.number().int().positive() }).strict().optional(),
+			jawaban: z.array(participantAnswerSchema.extend({ dasar: z.array(participantAnswerSchema).optional() })),
 		}),
 	)
 	.handler(async ({ data }) => {
@@ -196,8 +220,8 @@ export const saveParticipantSesiServer = createServerFn({ method: "POST" })
 				where: { id: data.sesiId },
 				include: { ujian: true },
 			});
+			if (!sesiRow) return SESI_DIHAPUS;
 			if (
-				!sesiRow ||
 				sesiRow.pesertaId !== caller.id ||
 				!(await pesertaCanTouchUjian(caller, sesiRow.ujianId))
 			) {
@@ -263,40 +287,61 @@ export const saveParticipantSesiServer = createServerFn({ method: "POST" })
 					error: `Jawaban esai nomor ${soalIds.indexOf(kepanjangan.soalId) + 1} melebihi ${angka(MAKS_KARAKTER_ESAI)} karakter. Pendekkan agar dapat disimpan.`,
 				};
 			}
-			const jawaban = validateParticipantAnswers(soalIds, soalById, data.jawaban);
-			if (!jawaban) {
-				return { ok: false as const, error: "Jawaban ujian tidak valid." };
-			}
+			const { layar } = data;
+			if (layar) catatKiriman(data.sesiId, layar);
+			let tersimpan = sesiRow.jawaban;
+			for (let attempt = 0; attempt < 5; attempt++) {
+				if (layar && (kirimanTerakhir.get(data.sesiId)?.get(layar.id) ?? 0) > layar.urutan) {
+					return { ok: false as const, error: "Jawaban yang lebih baru sudah diterima." };
+				}
+				const gabungan = mergeParticipantAnswers(
+					soalIds, parseJson<SesiUjian["jawaban"]>(tersimpan, []), data.jawaban, layar ? undefined : { timeUp },
+				);
+				const jawaban = gabungan && validateParticipantAnswers(soalIds, soalById, gabungan.jawaban);
+				if (!jawaban) {
+					return { ok: false as const, error: "Jawaban ujian tidak valid." };
+				}
 
-			const updateData =
-				data.action === "submit"
-					? (() => {
-							const graded = gradeAnswers(mapUjian(sesiRow.ujian), soalById, jawaban);
-							return {
-								status: "selesai" as const,
-								selesaiAt: BigInt(Date.now()),
-								jawaban: stringifyJson(graded.jawaban),
-								skorTotal: graded.skorTotal,
-								maxSkor: graded.maxSkor,
-							};
-						})()
-					: { jawaban: stringifyJson(jawaban) };
+				// Bila ada yang bentrok, layar memilih dulu versi yang berlaku, lalu mengumpulkan lagi.
+				const kumpulkan = data.action === "submit" && !gabungan.bentrok;
+				const updateData =
+					kumpulkan
+						? (() => {
+								const graded = gradeAnswers(mapUjian(sesiRow.ujian), soalById, jawaban);
+								return {
+									status: "selesai" as const,
+									// Hitung mundur yang habis bukan kemauan peserta, jadi pengawas tetap dapat menambah waktunya.
+									selesaiAt: timeUp && sesiRow.endsAt !== null ? sesiRow.endsAt : waktuDitutup(sesiRow.endsAt),
+									jawaban: stringifyJson(graded.jawaban),
+									skorTotal: graded.skorTotal,
+									maxSkor: graded.maxSkor,
+								};
+							})()
+						: { jawaban: stringifyJson(jawaban) };
 
-			const updated = await prisma.sesiUjian.updateMany({
-				where: { id: data.sesiId, pesertaId: caller.id, status: "sedang", ...(timeUp && { endsAt: sesiRow.endsAt }) },
-				data: updateData,
-			});
-			if (updated.count !== 1) {
-				const current = await prisma.sesiUjian.findUnique({
-					where: { id: data.sesiId },
-					select: { status: true },
+				const updated = await prisma.sesiUjian.updateMany({
+					where: { id: data.sesiId, pesertaId: caller.id, status: "sedang", jawaban: tersimpan, ...(timeUp && { endsAt: sesiRow.endsAt }) },
+					data: updateData,
 				});
-				return current?.status === "sedang"
-					? { ok: false as const, error: "Waktu ujian baru saja diperpanjang" }
-					: { ok: false as const, closed: true, error: "Ujian sudah disubmit oleh pengawas" };
-			}
+				if (updated.count !== 1) {
+					const current = await prisma.sesiUjian.findUnique({
+						where: { id: data.sesiId },
+						select: { status: true, jawaban: true, endsAt: true },
+					});
+					if (!current) return SESI_DIHAPUS;
+					if (current.status !== "sedang") return { ok: false as const, closed: true, error: "Ujian sudah disubmit oleh pengawas" };
+					if (timeUp && current.endsAt !== sesiRow.endsAt) return { ok: false as const, error: "Waktu ujian baru saja diperpanjang" };
+					tersimpan = current.jawaban;
+					continue;
+				}
 
-			return { ok: true as const };
+				if (kumpulkan) kirimanTerakhir.delete(data.sesiId);
+				else if (data.action === "submit") {
+					return { ok: false as const, bentrok: true as const, tersimpan: jawaban, error: "Ada jawaban yang diubah dari layar lain." };
+				}
+				return { ok: true as const, tersimpan: jawaban };
+			}
+			return { ok: false as const, error: "Gagal menyimpan jawaban ujian." };
 		} catch (err) {
 			return { ok: false as const, error: pesanGalat("saveParticipantSesiServer", err, "Gagal menyimpan jawaban ujian.") };
 		}
@@ -315,8 +360,8 @@ export const reportExamViolation = createServerFn({ method: "POST" })
 				where: { id: data.sesiId },
 				include: { ujian: true },
 			});
+			if (!sesiRow) return SESI_DIHAPUS;
 			if (
-				!sesiRow ||
 				sesiRow.pesertaId !== caller.id ||
 				!(await pesertaCanTouchUjian(caller, sesiRow.ujianId))
 			) {
@@ -693,12 +738,6 @@ export const createSesiServer = createServerFn({ method: "POST" })
 					pesertaId: caller.id,
 					status: "sedang" as const,
 					mulaiAt: BigInt(now),
-					endsAt: BigInt(
-						Math.min(
-							now + ujian.durasiMenit * 60_000,
-							jadwal.endAt ?? Number.MAX_SAFE_INTEGER,
-						),
-					),
 					soalIds: stringifyJson(soalTerpilih.map((s) => s.id)),
 					soalSnapshot: stringifyJson(soalTerpilih),
 					jawabanOrder: stringifyJson(jawabanOrder),
@@ -713,17 +752,25 @@ export const createSesiServer = createServerFn({ method: "POST" })
 					createdAt: BigInt(now),
 				},
 			};
-			if (beku) {
-				await prisma.sesiUjian.create(sesiBaru);
-			} else {
-				// Satu kelas dapat menekan mulai bersamaan, jadi antrean transaksinya boleh lama.
-				const mulai = await prisma.$transaction(async (tx) => {
-					if (!(await simpanSoalBeku(tx, ujian.id, allSoal))) return false;
-					await tx.sesiUjian.create(sesiBaru);
-					return true;
-				}, { maxWait: 30_000, timeout: 30_000 });
-				if (!mulai) return { ok: false as const, error: "Soal ujian baru saja disiapkan. Tekan mulai sekali lagi." };
-			}
+			// Satu kelas dapat menekan mulai bersamaan, jadi antrean transaksinya boleh lama.
+			const gagalMulai = await prisma.$transaction(async (tx) => {
+				// Dibaca lagi di sini: waktu yang baru saja ditambah hanya mengubah sesi yang sudah ada.
+				const terbaru = await tx.ujian.findUniqueOrThrow({
+					where: { id: ujian.id },
+					select: { beginAt: true, endAt: true, durasiMenit: true },
+				});
+				const khususTerbaru = await tx.waktuKhusus.findUnique({
+					where: { ujianId_pesertaId: { ujianId: ujian.id, pesertaId: caller.id } },
+				});
+				const umum = { beginAt: toNumber(terbaru.beginAt), endAt: toNumber(terbaru.endAt) };
+				const batas = jadwalPribadi(umum, khususTerbaru && mapWaktuKhusus(khususTerbaru), now).endAt;
+				if (batas !== undefined && now > batas) return "Ujian sudah berakhir";
+				if (!beku && !(await simpanSoalBeku(tx, ujian.id, allSoal))) return "Soal ujian baru saja disiapkan. Tekan mulai sekali lagi.";
+				const endsAt = BigInt(Math.min(now + terbaru.durasiMenit * 60_000, batas ?? Number.MAX_SAFE_INTEGER));
+				await tx.sesiUjian.create({ data: { ...sesiBaru.data, endsAt } });
+				return null;
+			}, { maxWait: 30_000, timeout: 30_000 });
+			if (gagalMulai) return { ok: false as const, error: gagalMulai };
 
 			return { ok: true as const, sesiId };
 		} catch (err) {
