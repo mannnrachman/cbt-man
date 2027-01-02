@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -24,6 +24,14 @@ export function createServerFn() {
   };
 }
 
+// Project modules a test does not stub are loaded for real, with the same stubs.
+function projectModule(from, name) {
+  const base = name.startsWith("@/")
+    ? new URL(`src/${name.slice(2)}`, root)
+    : /^\.\.?\//.test(name) ? new URL(name, new URL(from, root)) : undefined;
+  return base && [base, new URL(`${base}.ts`)].find((url) => url.pathname.endsWith(".ts") && existsSync(url));
+}
+
 export function load(relativePath, dependencies = {}) {
   const source = readFileSync(new URL(relativePath, root), "utf8");
   const { outputText } = ts.transpileModule(source, {
@@ -32,7 +40,11 @@ export function load(relativePath, dependencies = {}) {
   const exports = {};
   runInNewContext(outputText, {
     exports, console, process, Buffer, Response, Headers, TextEncoder, crypto, atob, btoa, setTimeout, clearTimeout,
-    require: (name) => Object.hasOwn(dependencies, name) ? dependencies[name] : require(name),
+    require: (name) => {
+      if (Object.hasOwn(dependencies, name)) return dependencies[name];
+      const file = projectModule(relativePath, name);
+      return file ? load(file.pathname.slice(root.pathname.length), dependencies) : require(name);
+    },
   });
   return exports;
 }

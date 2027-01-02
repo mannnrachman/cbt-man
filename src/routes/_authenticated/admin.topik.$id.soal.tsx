@@ -1,6 +1,6 @@
 import { createFileRoute, Link, useParams } from "@tanstack/react-router";
 import { useState } from "react";
-import { topikRepo, modulRepo, soalRepo } from "@/lib/cbt/repos";
+import { hydrateRepos, topikRepo, modulRepo, soalRepo } from "@/lib/cbt/repos";
 import { uid } from "@/lib/cbt/storage";
 import type { Soal, TipeSoal, Kesulitan, Jawaban } from "@/lib/cbt/types";
 import { Button } from "@/components/ui/button";
@@ -56,23 +56,28 @@ function SoalPage() {
     </div>
   );
 
+  /** Perubahan yang ditolak server dikembalikan; pesannya sudah ditampilkan repo. */
+  async function restore() {
+    await hydrateRepos().catch(() => undefined);
+    refresh();
+  }
   function refresh() {
     setSoals(soalRepo.all().filter((s) => s.topikId === topikId));
     setSelectedIds([]);
   }
   async function remove(id: string) {
     if (!(await confirm({ title: "Hapus soal", description: "Hapus soal?", confirmLabel: "Hapus" }))) return;
-    soalRepo.remove(id); refresh();
+    soalRepo.remove(id);
+    if ((await soalRepo.flush()).ok) { refresh(); toast.success("Soal dihapus"); }
+    else await restore();
   }
   async function handleBulkDelete() {
     if (!(await confirm({ title: "Hapus soal terpilih", description: `Hapus ${selectedIds.length} soal terpilih secara permanen?`, confirmLabel: "Hapus" }))) return;
-    selectedIds.forEach((id) => soalRepo.remove(id));
-    const res = await soalRepo.flush();
-    if (res.ok) {
-      toast.success(`${selectedIds.length} soal berhasil dihapus`);
-    } else {
-      toast.error(`Gagal menghapus soal: ${res.error}`);
+    for (const id of selectedIds) {
+      soalRepo.remove(id);
+      if (!(await soalRepo.flush()).ok) return restore();
     }
+    toast.success(`${selectedIds.length} soal berhasil dihapus`);
     refresh();
   }
 
@@ -84,22 +89,16 @@ function SoalPage() {
     const targetTopik = topikRepo.byId(targetTopikId);
     if (!targetTopik) return;
 
-    selectedIds.forEach((id) => {
+    for (const id of selectedIds) {
       const s = soalRepo.byId(id);
-      if (s) {
-        soalRepo.upsert({ ...s, topikId: targetTopikId });
-      }
-    });
-
-    const res = await soalRepo.flush();
-    if (res.ok) {
-      toast.success(`${selectedIds.length} soal berhasil dipindahkan ke ${targetTopik.nama}`);
-      setMoveDialogOpen(false);
-      setTargetTopikId("");
-      refresh();
-    } else {
-      toast.error(`Gagal memindahkan soal: ${res.error}`);
+      if (!s) continue;
+      soalRepo.upsert({ ...s, topikId: targetTopikId });
+      if (!(await soalRepo.flush()).ok) return restore();
     }
+    toast.success(`${selectedIds.length} soal berhasil dipindahkan ke ${targetTopik.nama}`);
+    setMoveDialogOpen(false);
+    setTargetTopikId("");
+    refresh();
   }
 
   const shown = soals.filter((s) =>
@@ -383,6 +382,8 @@ function SoalDialog({
     ],
   );
 
+  const [saving, setSaving] = useState(false);
+
   const editingId = editing?.id ?? "new";
   const [lastInit, setLastInit] = useState<string>("");
   if (open && lastInit !== editingId) {
@@ -418,7 +419,7 @@ function SoalDialog({
     }
   }
 
-  function save() {
+  async function save() {
     if (!detail.trim()) { toast.error("Pertanyaan kosong"); return; }
     if (tipe !== "essay") {
       if (jawaban.length < 2) { toast.error("Minimal 2 opsi jawaban"); return; }
@@ -434,7 +435,13 @@ function SoalDialog({
       jawaban,
       createdAt: editing?.createdAt ?? Date.now(),
     };
+    setSaving(true);
     soalRepo.upsert(soal);
+    const result = await soalRepo.flush();
+    // Tunggu data server kembali agar versi yang ditolak tidak tertinggal di daftar.
+    if (!result.ok) await hydrateRepos().catch(() => undefined);
+    setSaving(false);
+    if (!result.ok) return;
     toast.success("Soal disimpan");
     onSaved(); onOpenChange(false);
   }
@@ -507,7 +514,7 @@ function SoalDialog({
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>Batal</Button>
-          <Button onClick={save}>Simpan</Button>
+          <Button onClick={save} disabled={saving}>{saving ? "Menyimpan..." : "Simpan"}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

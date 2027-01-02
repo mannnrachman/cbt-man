@@ -1,7 +1,7 @@
 import { createFileRoute, Link, Outlet, useRouterState } from "@tanstack/react-router";
 import { useRef, useState, useEffect } from "react";
 import { z } from "zod";
-import { modulRepo, topikRepo, soalRepo, mataKuliahRepo } from "@/lib/cbt/repos";
+import { hydrateRepos, modulRepo, topikRepo, soalRepo, mataKuliahRepo } from "@/lib/cbt/repos";
 import { uid } from "@/lib/cbt/storage";
 import { ModulSchema, TopikSchema, SoalSchema, type Modul } from "@/lib/cbt/types";
 import { Card, CardContent } from "@/components/ui/card";
@@ -42,6 +42,13 @@ function ModulRoute() {
   return <ModulPage />;
 }
 
+/** Tunggu server; bila ditolak, pesannya sudah ditampilkan repo dan datanya dikembalikan. */
+async function saved(repo: { flush: typeof modulRepo.flush }): Promise<boolean> {
+  const { ok } = await repo.flush();
+  if (!ok) await hydrateRepos().catch(() => undefined);
+  return ok;
+}
+
 function ModulPage() {
   const { confirm, dialog } = useConfirmDialog();
   const user = useAuthStore((s) => s.user);
@@ -59,7 +66,7 @@ function ModulPage() {
 
   const shown = filterModuls(moduls, query);
 
-  function add() {
+  async function add() {
     if (!canEdit) return;
     if (!nama.trim()) {
       toast.error("Nama modul wajib diisi");
@@ -70,9 +77,11 @@ function ModulPage() {
       return;
     }
     modulRepo.upsert({ id: uid("m_"), nama: nama.trim(), aktif: true, mataKuliahId: mkId });
+    const ok = await saved(modulRepo);
+    setModuls(visibleModuls(user));
+    if (!ok) return;
     setNama("");
     setMkId("none");
-    setModuls(visibleModuls(user));
     toast.success("Modul ditambahkan");
   }
 
@@ -85,8 +94,9 @@ function ModulPage() {
     }
     if (!(await confirm({ title: "Hapus modul", description: "Hapus modul ini?", confirmLabel: "Hapus" }))) return;
     modulRepo.remove(id);
+    const ok = await saved(modulRepo);
     setModuls(visibleModuls(user));
-    toast.success("Modul dihapus");
+    if (ok) toast.success("Modul dihapus");
   }
 
   function exportBank(modul: Modul) {
@@ -135,9 +145,22 @@ function ModulPage() {
         jawaban: s.jawaban.map((j) => ({ ...j, id: uid("j_") })),
       }));
       modulRepo.upsert(newModul);
-      newTopik.forEach((t) => topikRepo.upsert(t));
-      newSoal.forEach((s) => soalRepo.upsert(s));
+      let ok = await saved(modulRepo);
+      for (const t of newTopik) {
+        if (!ok) break;
+        topikRepo.upsert(t);
+        ok = await saved(topikRepo);
+      }
+      for (const s of newSoal) {
+        if (!ok) break;
+        soalRepo.upsert(s);
+        ok = await saved(soalRepo);
+      }
       setModuls(visibleModuls(user));
+      if (!ok) {
+        toast.error(`Import berhenti sebelum selesai. Hapus modul "${newModul.nama}" bila ada, lalu ulangi.`);
+        return;
+      }
       toast.success(
         `Bank diimport: ${newModul.nama} — ${newTopik.length} topik, ${newSoal.length} soal`,
       );
@@ -338,7 +361,7 @@ function EditModulDialog({
     }
   }, [open, modul]);
 
-  function save() {
+  async function save() {
     if (!modul) return;
     if (!nama.trim()) {
       toast.error("Nama modul tidak boleh kosong");
@@ -353,8 +376,10 @@ function EditModulDialog({
       nama: nama.trim(),
       mataKuliahId: mkId,
     });
-    toast.success("Modul berhasil diperbarui");
+    const ok = await saved(modulRepo);
     onSaved();
+    if (!ok) return;
+    toast.success("Modul berhasil diperbarui");
     onOpenChange(false);
   }
 

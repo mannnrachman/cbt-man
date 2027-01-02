@@ -4,6 +4,7 @@ import test from "node:test";
 import ts from "typescript";
 import { getExamAudienceMode } from "../../src/lib/cbt/exam-audience.ts";
 import { isExamManagerRole } from "../../src/lib/cbt/roles.ts";
+import { load } from "../helpers/security-runtime.mjs";
 
 const source = readFileSync(new URL("../../src/lib/server/ujian/functions.ts", import.meta.url), "utf8");
 const body = source.slice(source.indexOf("async function validateExamAudience("), source.indexOf("async function getPublishError("));
@@ -59,21 +60,24 @@ test("save and publish both validate audience on the server", () => {
 
 const mutationSource = source.slice(source.indexOf("export const mutateUjianServer"), source.indexOf("class ExamScheduleValidationError"));
 const mutationCompiled = ts.transpile(mutationSource.replace("export const", "const"), { target: ts.ScriptTarget.ES2022 });
+const { parsePayload, ujianColumns, ujianWriteSchema } = load("src/lib/server/repos/write-schemas.ts");
 const createMutation = (prisma, role = "super_admin") => new Function(
   "createServerFn", "z", "prisma", "seedIfNeeded", "requireCaller", "audit", "validateExamAudience", "toBigInt", "stringifyJson", "operatorHasNav", "isExamManagerRole",
+  "parsePayload", "ujianColumns", "ujianWriteSchema",
   `${mutationCompiled}; return mutateUjianServer;`,
 )(
   () => ({ validator() { return this; }, handler(fn) { return fn; } }),
   { object: () => ({}), enum: () => ({}), any: () => ({}) },
   prisma, async () => {}, async () => ({ id: "admin", role }), async () => {}, validate,
   (value) => value === undefined ? null : BigInt(value), JSON.stringify, async () => true, isExamManagerRole,
+  parsePayload, ujianColumns, ujianWriteSchema,
 );
 
 function bulkDatabase(units, failCreate = false) {
   const state = { rows: [{ id: "existing", status: "published", groupIds: '["legacy"]' }], writes: 0 };
   return { state, async $transaction(callback) {
     const rows = structuredClone(state.rows);
-    const tx = { ...db(units), ujian: {
+    const tx = { ...db(units), sesiUjian: { count: async () => 0 }, ujian: {
       deleteMany: async () => { state.writes++; rows.length = 0; },
       create: async ({ data }) => {
         state.writes++;
@@ -85,7 +89,8 @@ function bulkDatabase(units, failCreate = false) {
     state.rows = rows;
   } };
 }
-const bulkItem = (id, groupIds, status = "draft") => ({ id, groupIds, status, topicSets: [], createdAt: 1 });
+const bulkItem = (id, groupIds, status = "draft") =>
+  ({ id, nama: id, durasiMenit: 10, groupIds, status, topicSets: [], createdBy: "admin", createdAt: 1 });
 
 test("bulk rejects mixed and unknown audiences before any writes, preserving legacy published data", async () => {
   for (const invalid of [["class", "department"], ["missing"]]) {

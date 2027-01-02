@@ -1,7 +1,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { prisma } from "@/lib/server/db/prisma";
-import { parseJson } from "@/lib/server/db/json";
+import { parseJson, toNumber } from "@/lib/server/db/json";
 import { participantSessionQuestions } from "@/lib/cbt/session-answers";
+import { canRevealResult, canRevealScore, isResultReleased } from "@/lib/cbt/state-machines";
 import { requestedUjianScopeAllowed, resolveOperatorScopes } from "@/lib/cbt/ujian-scope";
 import { isOperatorRole } from "@/lib/cbt/roles";
 import { hitungEsaiBelumDinilai, hitungJawabanBenar } from "@/lib/cbt/scoring";
@@ -161,7 +162,21 @@ export function operatorSnapshot(rows: SnapshotRows, caller: UserRow): Snapshot 
 	};
 }
 
-	export function pesertaSnapshot(rows: SnapshotRows, caller: UserRow): Snapshot {
+/** Exams among `ujian` whose scores and keys may open: nobody can work on them any more. */
+export async function releasedExamIds(
+	ujian: readonly { id: string; endAt: bigint | null }[],
+): Promise<Set<string>> {
+	const running = await prisma.sesiUjian.findMany({
+		where: { ujianId: { in: ujian.map((item) => item.id) }, status: "sedang" },
+		select: { ujianId: true, status: true, endsAt: true },
+	});
+	return new Set(ujian.filter((item) => isResultReleased(
+		{ endAt: toNumber(item.endAt) },
+		running.filter((sesi) => sesi.ujianId === item.id).map((sesi) => ({ ...sesi, endsAt: toNumber(sesi.endsAt) })),
+	)).map((item) => item.id));
+}
+
+	export function pesertaSnapshot(rows: SnapshotRows, caller: UserRow, releasedIds: ReadonlySet<string>): Snapshot {
 	const ujian = rows.ujian.filter((item) => {
 		const groupIds = parseJson<string[]>(item.groupIds, []);
 		const offering = item.penawaranId ? rows.penawaran.find((value) => value.id === item.penawaranId) : undefined;
@@ -171,7 +186,8 @@ export function operatorSnapshot(rows: SnapshotRows, caller: UserRow): Snapshot 
 	const sesi = rows.sesi.filter(
 		(item) => item.pesertaId === caller.id && ujianIds.has(item.ujianId),
 	);
-	const mappedUjian = ujian.map(mapUjian);
+	const mappedUjian = ujian.map(mapUjian).map((item) =>
+		releasedIds.has(item.id) ? item : { ...item, showResult: false, showResultDetail: false });
 	const mappedSesi = sesi.map(mapSesi);
 	const ujianById = new Map(mappedUjian.map((item) => [item.id, item]));
 	const bank = rows.soal.map(mapSoal);
@@ -179,8 +195,8 @@ export function operatorSnapshot(rows: SnapshotRows, caller: UserRow): Snapshot 
 	const soal = participantSessionQuestions(mappedSesi, mappedUjian, bank);
 	const sesiForParticipant = mappedSesi.map((mapped) => {
 		const exam = ujianById.get(mapped.ujianId);
-		const canShowScore = mapped.status === "selesai" && !!exam?.showResult;
-		const canShowDetail = canShowScore && !!exam?.showResultDetail;
+		const canShowScore = canRevealScore(mapped, exam);
+		const canShowDetail = canRevealResult(mapped, exam);
 		return {
 			...mapped,
 			soalSnapshot: [],
@@ -283,10 +299,11 @@ export async function loadPesertaSnapshotRows(caller: UserRow): Promise<Snapshot
 
 export async function buildSnapshotForUser(caller: UserRow): Promise<Snapshot> {
 	if (caller.role === "mahasiswa") {
-		return pesertaSnapshot(await loadPesertaSnapshotRows(caller), caller);
+		const own = await loadPesertaSnapshotRows(caller);
+		return pesertaSnapshot(own, caller, await releasedExamIds(own.ujian));
 	}
 	const rows = await loadSnapshotRows();
 	if (caller.role === "super_admin") return adminSnapshot(rows);
 	if (isOperatorRole(caller.role)) return operatorSnapshot(rows, caller);
-	return pesertaSnapshot(rows, caller);
+	return pesertaSnapshot(rows, caller, await releasedExamIds(rows.ujian));
 }

@@ -404,7 +404,8 @@ function UjianEditor() {
     }
   }
 
-  const hasSessions = sesiRepo.all().some((s) => s.ujianId === id);
+  const sessionCount = sesiRepo.all().filter((s) => s.ujianId === id).length;
+  const hasSessions = sessionCount > 0;
   const locked = u.status !== "draft" || hasSessions;
   const totalSoal = u.topicSets.reduce((total, topicSet) => total + (Number(topicSet.jumlah) || 0), 0);
 
@@ -605,10 +606,12 @@ function UjianEditor() {
         open={deleteOpen}
         onOpenChange={setDeleteOpen}
         title="Hapus Ujian"
-        description={`Yakin ingin menghapus ujian "${u.nama}" beserta seluruh data yang terkait?`}
-        confirmLabel="Hapus"
+        description={hasSessions
+          ? `Ujian "${u.nama}" memiliki ${sessionCount} hasil peserta, jadi tidak dapat dihapus. Simpan ujian ini sebagai arsip nilai.`
+          : `Yakin ingin menghapus ujian "${u.nama}" beserta tokennya?`}
+        confirmLabel={hasSessions ? "Mengerti" : "Hapus"}
         busy={isDeleting}
-        onConfirm={hapus}
+        onConfirm={hasSessions ? () => setDeleteOpen(false) : hapus}
       />
 
       <Dialog open={extendOpen} onOpenChange={setExtendOpen}>
@@ -821,7 +824,7 @@ Perpanjang batas mulai ujian baru. Batas waktu sesi peserta yang sudah berjalan 
           <p className="text-label text-muted-foreground">
             {hasSessions
               ? "Bobot poin dikunci karena ujian sudah memiliki sesi peserta."
-              : "Poin salah boleh negatif untuk negative marking."}
+              : "Poin benar harus lebih dari 0. Poin salah harus 0 atau negatif, misalnya -1. Poin kosong harus lebih kecil dari poin benar."}
           </p>
         </CardContent>
         </details>
@@ -1044,7 +1047,12 @@ Perpanjang batas mulai ujian baru. Batas waktu sesi peserta yang sudah berjalan 
           <summary className="cursor-pointer p-4 text-sm font-medium">Tampilan hasil & anti-cheat</summary>
       <CardContent className="p-4 space-y-3">
           <div className="flex items-center justify-between rounded border p-2">
-            <Label>Tampilkan skor ke peserta setelah submit</Label>
+            <div>
+              <Label>Tampilkan skor ke peserta</Label>
+              <p className="text-label text-muted-foreground">
+                Skor dan pembahasan terbuka setelah ujian berakhir dan tidak ada peserta yang masih mengerjakan.
+              </p>
+            </div>
             <Switch checked={u.showResult} onCheckedChange={(v) => set("showResult", v)} />
           </div>
           <div className="flex items-center justify-between rounded border p-2">

@@ -25,7 +25,8 @@ export const OPERATOR_SESSION_KEYS: NavKey[] = [
 
 export async function operatorAccessKeys(role: string): Promise<Set<NavKey>> {
 	const config = await prisma.appConfig.findUnique({ where: { id: "app" } });
-	const roleAccess = parseRoleAccess(config?.roleAccess ?? "{}");
+	// Sebelum pengaturan pernah disimpan, menu yang tampil memakai bawaan yang sama.
+	const roleAccess = parseRoleAccess(config?.roleAccess);
 	return new Set((roleAccess[role] ?? []) as NavKey[]);
 }
 

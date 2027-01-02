@@ -90,6 +90,7 @@ function ImportWord() {
   const topiks = visibleTopiks(user).filter((t) => t.modulId === modulId);
   const [topikId, setTopikId] = useState(topiks[0]?.id ?? "");
   const [parsed, setParsed] = useState<Parsed[]>([]);
+  const [isSaving, setIsSaving] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
   if (moduls.length === 0 || topiks.length === 0) {
@@ -133,13 +134,14 @@ function ImportWord() {
     else toast.success(`${items.length} soal terdeteksi`);
   }
 
-  function commit() {
+  async function commit() {
     if (!topikId || !isTopikAllowed(user, topikId)) {
       toast.error("Topik tujuan di luar cakupan Anda");
       return;
     }
     const valid = parsed.filter((p) => p.tipe === "essay" || p.benarIdx.length > 0);
-    valid.forEach((p) => {
+    setIsSaving(true);
+    for (const p of valid) {
       const soal: Soal = {
         id: uid("s_"),
         topikId,
@@ -152,7 +154,14 @@ function ImportWord() {
         createdAt: Date.now(),
       };
       soalRepo.upsert(soal);
-    });
+      // Pesan penolakan sudah ditampilkan repo; soal yang belum tersimpan tetap di layar.
+      if (!(await soalRepo.flush()).ok) {
+        setIsSaving(false);
+        return;
+      }
+      setParsed((current) => current.filter((item) => item !== p));
+    }
+    setIsSaving(false);
     toast.success(`${valid.length} soal disimpan`);
     setParsed([]);
   }
@@ -251,7 +260,7 @@ Jawaban: B
                 {parsed.length} soal terdeteksi ·{" "}
                 {parsed.filter((p) => p.tipe === "essay" || p.benarIdx.length > 0).length} valid
               </p>
-              <Button size="sm" onClick={commit}>
+              <Button size="sm" onClick={commit} disabled={isSaving}>
                 <Check className="mr-1 h-4 w-4" />
                 Simpan semua valid
               </Button>

@@ -14,6 +14,7 @@ import {
 import type { NavKey, Role } from "@/lib/cbt/types";
 import { isOperatorRole } from "@/lib/cbt/roles";
 import { parseRoleAccess, type UserRow } from "@/lib/server/repos/mappers";
+import { releasedExamIds } from "@/lib/server/repos/snapshot";
 
 const uploadsDir = ["data", "uploads"] as const;
 /** Decoded payload cap for `uploadStoredFile` only. Restore/import of existing backups is not gated. */
@@ -227,7 +228,7 @@ async function pesertaCanAccessFile(
 ): Promise<boolean> {
   // Group-assigned exams: groupIds empty (open to all) OR includes the group.
   const ujianRows = await prisma.ujian.findMany({
-    select: { id: true, groupIds: true, deskripsi: true, showResult: true, showResultDetail: true, status: true },
+    select: { id: true, groupIds: true, deskripsi: true, showResult: true, showResultDetail: true, status: true, endAt: true },
   });
   const assigned = [];
   for (const u of ujianRows) {
@@ -245,6 +246,7 @@ async function pesertaCanAccessFile(
     where: { pesertaId: caller.id },
     select: { ujianId: true, soalIds: true, status: true },
   });
+  const released = await releasedExamIds(assigned);
   const soalIds = new Set<string>();
   // Pembahasan reveal policy, mirroring pesertaSnapshot: only finished sesi of
   // exams that publish result detail reveal pembahasan; redaction wins when a
@@ -254,7 +256,7 @@ async function pesertaCanAccessFile(
   for (const s of sesiRows) {
     const ujian = assignedById.get(s.ujianId);
     if (!ujian) continue;
-    const canReveal = s.status === "selesai" && ujian.showResult && ujian.showResultDetail;
+    const canReveal = s.status === "selesai" && ujian.showResult && ujian.showResultDetail && released.has(ujian.id);
     for (const sid of parseJson<string[]>(s.soalIds, [])) {
       soalIds.add(sid);
       (canReveal ? revealed : withheld).add(sid);

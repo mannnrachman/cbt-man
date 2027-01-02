@@ -179,14 +179,44 @@ export function isTokenClaimableBy(
 }
 
 // ---------------- 6. Result reveal ----------------
-// Answer keys and pembahasan stay redacted until the session is selesai AND
-// the exam allows result detail.
+// Scores, answer keys and pembahasan stay redacted until the session is selesai,
+// the exam allows them, AND nobody can still work on the exam: its endAt has
+// passed and no session is running. Otherwise an early finisher could pass the
+// key on. Only the server sees every session, so the peserta snapshot switches
+// showResult/showResultDetail off while isResultReleased is false.
+
+/** A final submit may still arrive this long after the personal deadline. */
+const RUNNING_GRACE_MS = 30_000;
+
+export function isExamEnded(exam: Pick<Ujian, "endAt">, now: number = Date.now()): boolean {
+	return exam.endAt !== undefined && now > exam.endAt;
+}
+
+export function isResultReleased(
+	exam: Pick<Ujian, "endAt">,
+	examSessions: readonly Pick<SesiUjian, "status" | "endsAt">[],
+	now: number = Date.now(),
+): boolean {
+	if (exam.endAt !== undefined && !isExamEnded(exam, now)) return false;
+	return !examSessions.some(
+		(item) => isSessionActive(item.status) && (item.endsAt === undefined || now <= item.endsAt + RUNNING_GRACE_MS),
+	);
+}
+
+export function canRevealScore(
+	session: Pick<SesiUjian, "status">,
+	exam: Pick<Ujian, "showResult" | "endAt"> | undefined,
+	now: number = Date.now(),
+): boolean {
+	return isSessionFinished(session.status) && !!exam?.showResult && (exam.endAt === undefined || isExamEnded(exam, now));
+}
 
 export function canRevealResult(
 	session: Pick<SesiUjian, "status">,
-	exam: Pick<Ujian, "showResult" | "showResultDetail"> | undefined,
+	exam: Pick<Ujian, "showResult" | "showResultDetail" | "endAt"> | undefined,
+	now: number = Date.now(),
 ): boolean {
-	return isSessionFinished(session.status) && !!exam?.showResult && !!exam.showResultDetail;
+	return canRevealScore(session, exam, now) && !!exam?.showResultDetail;
 }
 
 // ---------------- 7. Exam screen phase (kerjakan route) ----------------

@@ -113,7 +113,7 @@ function HasilPeserta() {
 					<div className="space-y-1 border-t pt-6">
 						<h2 className="text-heading font-medium text-foreground">Nilai tidak ditampilkan</h2>
 						<p className="text-body text-muted-foreground">
-							Penyelenggara ujian memilih untuk tidak menampilkan nilai ujian ini kepada peserta.
+							Nilai baru dapat dilihat setelah ujian berakhir untuk semua peserta, bila penyelenggara menampilkannya.
 						</p>
 					</div>
 				)}
