@@ -1,9 +1,10 @@
+import { useCallback, useEffect, useState } from "react";
 import { createFileRoute, Link, useParams } from "@tanstack/react-router";
 import { AudioPlayer } from "@/components/cbt/AudioPlayer";
 import { RichView } from "@/components/cbt/RichEditor";
 import { Button } from "@/components/ui/button";
 import { useAuthStore } from "@/lib/cbt/auth-store";
-import { sesiRepo, soalBySessionId, ujianRepo } from "@/lib/cbt/repos";
+import { hydrateRepos, invalidateReposCache, sesiRepo, soalBySessionId, ujianRepo } from "@/lib/cbt/repos";
 import { jawabanBenar, statusNilai } from "@/lib/cbt/scoring";
 import { cn } from "@/lib/utils";
 import { StatusBadge } from "@/components/cbt/StatusBadge";
@@ -14,7 +15,29 @@ export const Route = createFileRoute("/_authenticated/peserta/ujian/$id/hasil")(
 	},
 );
 
+/** Jawaban sudah terkumpul, tetapi nilainya belum sempat diterima dari server. */
+function NilaiBelumDimuat({ onLoaded }: { onLoaded: () => void }) {
+	const [gagal, setGagal] = useState(false);
+	const muat = useCallback(() => {
+		setGagal(false);
+		invalidateReposCache();
+		hydrateRepos().then(onLoaded, () => setGagal(true));
+	}, [onLoaded]);
+	useEffect(muat, [muat]);
+	return (
+		<div className="space-y-3 border-t pt-6" role="status">
+			<h2 className="text-heading font-medium text-foreground">Jawaban Anda sudah terkumpul</h2>
+			<p className="text-body text-muted-foreground">
+				{gagal ? "Nilainya belum dapat dimuat. Periksa koneksi lalu coba lagi." : "Memuat nilai..."}
+			</p>
+			{gagal && <Button variant="outline" onClick={muat}>Coba lagi</Button>}
+		</div>
+	);
+}
+
 function HasilPeserta() {
+	const [, setDimuat] = useState(0);
+	const nilaiDimuat = useCallback(() => setDimuat((n) => n + 1), []);
 	const { id } = useParams({ from: "/_authenticated/peserta/ujian/$id/hasil" });
 	const user = useAuthStore((s) => s.user)!;
 	const ujian = ujianRepo.byId(id);
@@ -58,7 +81,9 @@ function HasilPeserta() {
 					<p className="text-ui text-muted-foreground">Hasil pengerjaan ujian</p>
 				</div>
 
-				{ujian.showResult ? (
+				{ujian.showResult && sesi.esaiBelumDinilai === undefined ? (
+					<NilaiBelumDimuat onLoaded={nilaiDimuat} />
+				) : ujian.showResult ? (
 					<>
 						<div className="flex flex-wrap items-baseline gap-x-6 gap-y-2">
 							<p className="text-6xl font-semibold tabular-nums text-foreground">{currentScore}</p>

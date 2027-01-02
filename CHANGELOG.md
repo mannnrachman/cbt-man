@@ -70,7 +70,7 @@ Format ini mengikuti prinsip [Keep a Changelog](https://keepachangelog.com/id/1.
 - Poin dan kunci jawaban diperiksa sebelum ujian terbit, dan total nilai dibulatkan dua desimal.
 - Dua penilai dapat menilai sesi yang sama tanpa saling menghapus nilai. Penilaian yang sudah berubah ditolak dan nilai terbarunya ditampilkan.
 - Nilai esai dibatasi 0 sampai poin soal di server, dan pesan berhasil hanya muncul setelah server menyimpan. Nilai kini disimpan dengan tombol "Simpan Nilai", bukan setiap ketikan.
-- Esai tetap muncul dan dapat dinilai walaupun soalnya sudah diubah atau dihapus dari bank soal.
+- Esai tetap muncul dan dapat dinilai walaupun soalnya sudah diubah atau dihapus dari bank soal. Sesi lama yang belum menyimpan salinan soal masih memerlukan soal di bank.
 - Jumlah benar dihitung server, dan nilai yang esainya belum dinilai ditandai "Menunggu penilaian" serta tidak dihitung ke rata-rata dan kelulusan.
 - Halaman Hak Akses Role kini dapat dibuka; sebelumnya selalu menampilkan daftar pengguna.
 - Admin Jurusan dapat menambah dan mengubah modul serta topik pada mata kuliahnya sendiri, dan modul baru tanpa topik tetap terlihat.

@@ -115,9 +115,12 @@ function EvaluasiSesi() {
   }
 
   async function fillZeroForEmpty() {
-    const kosong = items.filter(({ j }) => typeof j.skor !== "number" && !j.jawabanEssay?.trim());
+    // Isian yang belum disimpan tetap milik penilai.
+    const kosong = items.filter(({ j }) => !drafts[j.soalId] && typeof j.skor !== "number" && !j.jawabanEssay?.trim());
     if (kosong.length === 0) {
-      toast.info("Tidak ada jawaban kosong yang belum dinilai.");
+      toast.info(adaDraft
+        ? "Tidak ada jawaban kosong lain. Isian yang belum disimpan tidak diubah."
+        : "Tidak ada jawaban kosong yang belum dinilai.");
       return;
     }
     const tersimpan = await simpan(
