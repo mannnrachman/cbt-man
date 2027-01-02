@@ -273,7 +273,7 @@ export const extendJadwalUjianServer = createServerFn({ method: "POST" })
 			const peringatan = !data.konfirmasiHasilTerbuka && (await peringatanHasilTerbuka(prisma, data.ujianId));
 			if (peringatan) return { ok: false as const, hasilTerbuka: true, error: peringatan };
 
-			await prisma.$transaction(async (tx) => {
+			const tertutup = await prisma.$transaction(async (tx) => {
 				const exam = await tx.ujian.findUnique({
 					where: { id: data.ujianId },
 					select: { id: true, status: true, beginAt: true, endAt: true },
@@ -317,15 +317,15 @@ export const extendJadwalUjianServer = createServerFn({ method: "POST" })
 					}),
 				}, tx);
 				if (!auditResult.ok) throw new Error(auditResult.error);
-			});
 
-			// Memperpanjang jadwal tidak membuka sesi yang sudah ditutup: yang habis waktunya belum tentu terganggu.
-			const selesai = await prisma.sesiUjian.findMany({
-				where: { ujianId: data.ujianId, status: "selesai", gradedAt: null },
-				select: { status: true, endsAt: true, selesaiAt: true },
+				// Memperpanjang jadwal tidak membuka sesi yang sudah ditutup: yang habis waktunya belum tentu terganggu.
+				const selesai = await tx.sesiUjian.findMany({
+					where: { ujianId: data.ujianId, status: "selesai", gradedAt: null },
+					select: { status: true, endsAt: true, selesaiAt: true },
+				});
+				return selesai.filter((item) =>
+					isClosedByDeadline({ status: item.status, endsAt: toNumber(item.endsAt), selesaiAt: toNumber(item.selesaiAt) })).length;
 			});
-			const tertutup = selesai.filter((item) =>
-				isClosedByDeadline({ status: item.status, endsAt: toNumber(item.endsAt), selesaiAt: toNumber(item.selesaiAt) })).length;
 			return { ok: true as const, tertutup };
 		} catch (err) {
 			if (err instanceof ExamScheduleValidationError) return { ok: false as const, error: err.message };

@@ -310,7 +310,8 @@ export const saveParticipantSesiServer = createServerFn({ method: "POST" })
 								const graded = gradeAnswers(mapUjian(sesiRow.ujian), soalById, jawaban);
 								return {
 									status: "selesai" as const,
-									selesaiAt: waktuDitutup(sesiRow.endsAt),
+									// Hitung mundur yang habis bukan kemauan peserta, jadi pengawas tetap dapat menambah waktunya.
+									selesaiAt: timeUp && sesiRow.endsAt !== null ? sesiRow.endsAt : waktuDitutup(sesiRow.endsAt),
 									jawaban: stringifyJson(graded.jawaban),
 									skorTotal: graded.skorTotal,
 									maxSkor: graded.maxSkor,

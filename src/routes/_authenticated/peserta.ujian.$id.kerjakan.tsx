@@ -1,6 +1,6 @@
 import { useAuthStore } from "@/lib/cbt/auth-store";
 import { soalBySessionId, sesiPesertaRepo, ujianRepo, getParticipantSessionState, invalidateReposCache, hydrateRepos, saveParticipantSession, type ParticipantSaveResult } from "@/lib/cbt/repos";
-import { mergeServerAnswers, restoreAnswers, retryDelay, sameAnswer, unsavedAnswers, withBases, writeAnswerBackup, type AnswerBackup } from "@/lib/cbt/answer-backup";
+import { mergeServerAnswers, restoreAnswers, retryDelay, sameAnswer, unsavedAnswers, withBases, clearAnswerBackup, writeAnswerBackup, type AnswerBackup } from "@/lib/cbt/answer-backup";
 import { serverNow } from "@/lib/cbt/server-clock";
 import { armExamAlarm, startExamAlarm, stopExamAlarm } from "@/lib/cbt/exam-alarm";
 import {
@@ -452,9 +452,23 @@ function RouteComponent() {
       return;
     }
     const sesiServer = sesiPesertaRepo.all().find((item) => item.id === current.id);
+    // Kiriman terakhir bisa sudah diterima walau balasannya tidak sampai; jangan sebut belum terkirim.
+    const diterima = new Map(current.jawaban
+      .filter((item) => sameAnswer(item, sesiServer?.jawaban.find((entry) => entry.soalId === item.soalId)))
+      .map((item) => [item.soalId, item]));
+    savedRef.current = savedRef.current.map((item) => diterima.get(item.soalId) ?? item);
+    sentRef.current = sentRef.current.map((version) => version.filter((item) => !diterima.has(item.soalId)));
+    if (sesiServer?.status === "sedang") {
+      // Pengawas membukanya lagi sementara data dimuat: lanjutkan dengan jawaban yang ada di layar.
+      closedRef.current = false;
+      setLocalSesi({ ...(sesiRef.current ?? current), endsAt: sesiServer.endsAt });
+      if (refreshUnsaved() > 0) scheduleSave(AUTOSAVE_DELAY_MS);
+      return;
+    }
     // Yang ditutup karena waktu habis dapat dibuka lagi pengawas, jadi jawaban yang belum terkirim tetap disimpan.
-    const unsaved = sesiServer && isClosedByDeadline(sesiServer) ? refreshUnsaved() : 0;
-    if (unsaved === 0) writeAnswerBackup(current.id, current.pesertaId, []);
+    const dapatDibuka = sesiServer !== undefined && isClosedByDeadline(sesiServer);
+    const unsaved = dapatDibuka ? refreshUnsaved() : 0;
+    if (!dapatDibuka) clearAnswerBackup(current.id, current.pesertaId);
     toast.warning(
       (current.endsAt !== undefined && serverNow() >= current.endsAt
         ? "Waktu ujian habis. Jawaban yang tersimpan di server sudah dikumpulkan."
@@ -471,7 +485,7 @@ function RouteComponent() {
     if (!current || examLockedRef.current) return;
     closedRef.current = true;
     cancelScheduledSave();
-    writeAnswerBackup(current.id, current.pesertaId, []);
+    clearAnswerBackup(current.id, current.pesertaId);
     sesiRef.current = null;
     setSesi(null);
     setRemoved(true);
@@ -549,7 +563,8 @@ function RouteComponent() {
       return;
     }
     closedRef.current = true;
-    writeAnswerBackup(pending.id, pending.pesertaId, []);
+    if (timeUp) writeAnswerBackup(pending.id, pending.pesertaId, []);
+    else clearAnswerBackup(pending.id, pending.pesertaId);
     // Re-hydrate from the server so the hasil page reads the authoritative
     // server-computed score and the post-submit snapshot (answer keys and
     // pembahasan are only exposed after selesai when the exam allows it).

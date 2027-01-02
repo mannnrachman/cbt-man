@@ -1,6 +1,7 @@
 import { strict as assert } from "node:assert";
 import { beforeEach, test } from "node:test";
 import {
+  clearAnswerBackup,
   clearBackupsOnLogout,
   countBackedUpAnswers,
   keepBackupsOnlyFor,
@@ -41,6 +42,22 @@ test("unsaved answers survive a reload for the same session and user only", () =
   assert.deepEqual(restoreAnswers("s2", "a", saved), saved);
   assert.deepEqual(restoreAnswers("s1", "b", saved), saved);
   writeAnswerBackup("s1", "a", []);
+  assert.equal(countBackedUpAnswers(), 0);
+});
+
+test("a tab only removes its own answers from the backup, until the session is over for good", () => {
+  const key = "cbtman:jawaban:a:s3";
+  localStorage.setItem(key, JSON.stringify(withBases([answer("q2", "tab lain")], [saved])));
+  writeAnswerBackup("s3", "a", [answer("q1", "baru")], [saved]);
+  assert.equal(countBackedUpAnswers(), 2);
+  writeAnswerBackup("s3", "a", []);
+  assert.equal(JSON.parse(localStorage.getItem(key))[0].jawabanEssay, "tab lain");
+  assert.equal(restoreAnswers("s3", "a", saved)[1].jawabanEssay, "tab lain");
+  writeAnswerBackup("s3", "a", []);
+  assert.equal(countBackedUpAnswers(), 0, "a restored answer belongs to this tab once it is saved");
+
+  localStorage.setItem(key, JSON.stringify(withBases([answer("q4", "tab lain")], [[answer("q4")]])));
+  clearAnswerBackup("s3", "a");
   assert.equal(countBackedUpAnswers(), 0);
 });
 

@@ -345,6 +345,16 @@ scenario("extra minutes reopen a session that the deadline closed, with its answ
   ditolak(await t.menit(["a"], 10, { konfirmasiHasilTerbuka: true }), /sudah mengumpulkan/);
 });
 
+scenario("extra minutes also reopen a session that its own countdown submitted", async (t) => {
+  berhasil(await t.mulai("a"));
+  await t.prisma.sesiUjian.updateMany({ data: { endsAt: BigInt(Date.now() - 1_000) } });
+  berhasil(await layar(t, "l1")("submit", [["s1", "x", ""]], { timeUp: true }));
+  const tutup = await t.row("a");
+  assert.deepEqual([tutup.status, tutup.selesaiAt], ["selesai", tutup.endsAt]);
+  berhasil(await t.menit(["a"], 10, { konfirmasiHasilTerbuka: true }));
+  assert.deepEqual([(await t.row("a")).status, await tersimpan(t)], ["sedang", { s1: "s1-x", s2: "" }]);
+});
+
 scenario("sessions closed by the participant, staff or a grader are not reopened", async (t) => {
   const ya = { konfirmasiHasilTerbuka: true };
   berhasil(await t.mulai("a"));

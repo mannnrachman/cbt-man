@@ -9,6 +9,9 @@ import type { JawabanSesi } from "./types";
 const PREFIX = "cbtman:jawaban:";
 const backupKey = (sesiId: string, userId: string) => `${PREFIX}${userId}:${sesiId}`;
 
+/** Soal yang salinannya ditulis atau dipulihkan tab ini. Salinan dari tab lain tidak boleh ikut terhapus. */
+const milikTab = new Set<string>();
+
 // Setelah keluar, penyimpanan yang masih berjalan tidak boleh menulis salinannya lagi.
 let loggedOut = false;
 
@@ -105,11 +108,24 @@ export function writeAnswerBackup(
   known: JawabanSesi[][] = [],
 ): void {
   if (loggedOut) return;
+  const key = backupKey(sesiId, userId);
+  for (const item of unsaved) milikTab.add(`${key}:${item.soalId}`);
   try {
-    if (unsaved.length === 0) localStorage.removeItem(backupKey(sesiId, userId));
-    else localStorage.setItem(backupKey(sesiId, userId), JSON.stringify(withBases(unsaved, known)));
+    const tabLain = parseBackup(localStorage.getItem(key)).filter((item) => !milikTab.has(`${key}:${item.soalId}`));
+    const isi = [...tabLain, ...withBases(unsaved, known)];
+    if (isi.length === 0) localStorage.removeItem(key);
+    else localStorage.setItem(key, JSON.stringify(isi));
   } catch {
     // Penyimpanan browser penuh atau diblokir: jawaban tetap ada di layar dan terus dicoba simpan.
+  }
+}
+
+/** Sesi tidak dapat dilanjutkan lagi: salinan dari semua tab dihapus. */
+export function clearAnswerBackup(sesiId: string, userId: string): void {
+  try {
+    localStorage.removeItem(backupKey(sesiId, userId));
+  } catch {
+    // Penyimpanan browser diblokir, jadi tidak ada salinannya.
   }
 }
 
@@ -117,6 +133,7 @@ export function restoreAnswers(sesiId: string, userId: string, saved: JawabanSes
   const key = backupKey(sesiId, userId);
   const raw = backupKeys().includes(key) ? localStorage.getItem(key) : null;
   const backup = new Map(parseBackup(raw).map((item) => [item.soalId, item]));
+  for (const soalId of backup.keys()) milikTab.add(`${key}:${soalId}`);
   return saved.map((item) => {
     const entry = backup.get(item.soalId);
     if (!entry?.dasar.some((version) => sameAnswer(version, item))) return item;
