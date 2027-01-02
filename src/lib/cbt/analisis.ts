@@ -12,7 +12,7 @@ export type ButirSoalStat = {
   jumlahBenar: number;
   /** 0..1, rata-rata bagian nilai yang diperoleh; null bila belum ada yang dinilai. */
   tingkatKesukaran: number | null;
-  /** -1..1; null bila salah satu kelompok tidak mendapat soal ini. */
+  /** -1..1; null bila pesertanya terlalu sedikit atau salah satu kelompok tidak mendapat soal ini. */
   indeksDiskriminasi: number | null;
   dayaPengecoh: Record<string, number>; // optionId -> jumlah dipilih
 };
@@ -30,18 +30,29 @@ export function nilaiButir(soal: Soal, j: JawabanAnalisis, poinMaks: number): nu
 const bulatkan = (nilai: number) => Math.round(nilai * 100) / 100;
 const rataRata = (nilai: number[]) => (nilai.length > 0 ? nilai.reduce((a, b) => a + b, 0) / nilai.length : null);
 
+const MIN_PESERTA_PEMBEDA = 6;
+const menungguNilai = (sesi: Pick<SesiAnalisis, "esaiBelumDinilai">) => sesi.esaiBelumDinilai > 0;
+
+/** Keterangan di halaman dan ekspor bila sebagian peserta tidak ikut perhitungan daya pembeda. */
+export function catatanPembeda(sesis: Pick<SesiAnalisis, "esaiBelumDinilai">[]): string | null {
+  const menunggu = sesis.filter(menungguNilai).length;
+  return menunggu === 0 ? null
+    : `${menunggu} dari ${sesis.length} peserta belum ikut perhitungan daya pembeda karena esainya belum selesai dinilai.`;
+}
+
 /** `poinMaks` adalah poin tertinggi satu soal pada ujian itu (`poinBenar`). */
 export function analisisButir(
   sesisSelesai: SesiAnalisis[],
   soalUntuk: (sesi: SesiAnalisis) => (soalId: string) => Soal | undefined,
   poinMaks: number,
 ): ButirSoalStat[] {
-  // urutkan sesi berdasarkan skorTotal desc untuk diskriminasi
-  const sorted = [...sesisSelesai].sort(
+  // Peringkat hanya dari nilai final: nilai sementara membuat peserta yang kuat masuk kelompok bawah.
+  const sorted = sesisSelesai.filter((sesi) => !menungguNilai(sesi)).sort(
     (a, b) => (b.skorTotal ?? 0) - (a.skorTotal ?? 0),
   );
   const N = sorted.length;
-  const cut = Math.max(1, Math.round(N * 0.27));
+  // Di bawah enam peserta tiap kelompok hanya berisi satu orang, jadi daya pembedanya tidak berarti.
+  const cut = N < MIN_PESERTA_PEMBEDA ? 0 : Math.round(N * 0.27);
   const upper = new Set(sorted.slice(0, cut));
   const lower = new Set(sorted.slice(N - cut));
 

@@ -27,6 +27,12 @@ test("landing login-modal trigger is labeled Login Peserta", () => {
   assert.ok(!/Mulai Ujian Online/.test(block), "misleading label must be gone");
 });
 
+test("lembar koreksi renders jawabanEssay as plain text with its line breaks", () => {
+  const src = read("src/routes/_authenticated/admin.analitik.$id.tsx");
+  assert.doesNotMatch(src, /RichView html=\{j\.jawabanEssay/);
+  assert.match(src, /whitespace-pre-wrap[^>]*>\{j\.jawabanEssay\}/);
+});
+
 test("hasil renders jawabanEssay as plain text, not through RichView", () => {
   const src = read("src/routes/_authenticated/peserta.ujian.$id.hasil.tsx");
   assert.ok(

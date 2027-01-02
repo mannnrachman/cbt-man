@@ -10,6 +10,7 @@ import {
   esaiBelumDinilai,
   useDataPanel,
 } from "@/lib/cbt/repos";
+import { jadwalTerbit } from "@/lib/cbt/availability";
 import { formatJam, formatTanggal, ZONA } from "@/lib/cbt/time";
 import { canAccessAdminPath } from "./admin";
 import { Button } from "@/components/ui/button";
@@ -49,16 +50,7 @@ function CommandCenter() {
     sesi: sesiRepo.all().length,
   };
 
-  const activeExams = semuaUjian.filter(
-    (u): u is typeof u & { beginAt: number; endAt: number } =>
-      typeof u.beginAt === "number" &&
-      typeof u.endAt === "number" &&
-      now >= u.beginAt &&
-      now <= u.endAt,
-  );
-  const upcoming = semuaUjian
-    .filter((u): u is typeof u & { beginAt: number } => typeof u.beginAt === "number" && now < u.beginAt)
-    .sort((a, b) => a.beginAt - b.beginAt);
+  const { berlangsung: activeExams, mendatang: upcoming } = jadwalTerbit(semuaUjian, now);
   const upcomingExamCount = upcoming.length;
   const upcomingExams = upcoming.slice(0, 4);
   // Same outstanding-work rule as /admin/evaluasi: finished sessions with an
