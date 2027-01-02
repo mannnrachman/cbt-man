@@ -17,7 +17,7 @@ test.beforeEach(async () => {
   for (const id of [staf, susulan, lain, selesai]) {
     await db.user.create({
       data: {
-        id, username: id, namaLengkap: `Nama ${id}`, role: id === staf ? "pengelola" : "mahasiswa",
+        id, username: id, namaLengkap: `Nama ${id}`, role: id === staf ? "admin_prodi" : "mahasiswa",
         mataKuliahIds: id === staf ? JSON.stringify([run]) : "[]", passwordHash: "unused", createdAt: 0n,
       },
     });
