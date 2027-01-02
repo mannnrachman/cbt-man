@@ -33,6 +33,7 @@ test("staff see and change only what their course scope covers", async () => {
     "../db/prisma": { prisma },
     "../db/auth": auth,
     "../db/audit": { requireAuditLog: async () => {} },
+    "../files/functions": { pastikanFileBolehDipakai: async () => {} },
     "../db/json": json,
     "../repos/mappers": mappers,
     "@/lib/cbt/roles": roles,

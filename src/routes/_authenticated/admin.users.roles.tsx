@@ -84,6 +84,14 @@ function RolesPage() {
     await router.invalidate();
   }
 
+  /** Topik dari mata kuliah akun selalu terbuka dan tidak diatur di sini. */
+  const dariMataKuliah = (u: User, t: (typeof topiks)[number]) => {
+    const mataKuliahId = t.mataKuliahId ?? moduls.find((m) => m.id === t.modulId)?.mataKuliahId;
+    return !!mataKuliahId && u.mataKuliahIds.includes(mataKuliahId);
+  };
+  const tanpaBatas = (u: User) => u.allowedTopikIds.length === 0 && u.mataKuliahIds.length === 0;
+  const topikTerbuka = (u: User, id: string) => tanpaBatas(u) || u.allowedTopikIds.includes(id);
+
   return (
     <AdminPage>
       <div>
@@ -137,19 +145,22 @@ function RolesPage() {
                 {moduls.map((m) => {
                   const ts = topiks.filter((t) => t.modulId === m.id);
                   if (ts.length === 0) return null;
-                  const allSelected = u.allowedTopikIds.length === 0 || ts.every((t) => u.allowedTopikIds.includes(t.id));
+                  const diatur = ts.filter((t) => !dariMataKuliah(u, t));
+                  const allSelected = diatur.every((t) => topikTerbuka(u, t.id));
                   return (
                     <div key={m.id} className="border-t border-border pt-2 first:border-t-0 first:pt-0">
                       <div className="flex items-center justify-between mb-1">
                         <span className="text-label font-semibold text-foreground">{m.nama}</span>
                         <div className="flex items-center gap-2 text-label">
-                          <button
-                            type="button"
-                            onClick={() => patchTopik(u, ts.map((t) => t.id), allSelected ? "remove" : "add")}
-                            className="text-primary hover:underline font-medium"
-                          >
-                            {allSelected ? "Kosongkan Modul Ini" : "Pilih Semua Topik Modul Ini"}
-                          </button>
+                          {diatur.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => patchTopik(u, diatur.map((t) => t.id), allSelected ? "remove" : "add")}
+                              className="text-primary hover:underline font-medium"
+                            >
+                              {allSelected ? "Kosongkan Modul Ini" : "Pilih Semua Topik Modul Ini"}
+                            </button>
+                          )}
                         </div>
                       </div>
                       <div className="flex flex-wrap gap-2 pt-1">
@@ -159,8 +170,9 @@ function RolesPage() {
                             className="flex items-center gap-1.5 rounded border px-2 py-1 text-label hover:bg-accent cursor-pointer"
                           >
                             <Checkbox
-                              checked={u.allowedTopikIds.length === 0 || u.allowedTopikIds.includes(t.id)}
-                              onCheckedChange={() => patchTopik(u, [t.id], (u.allowedTopikIds.length === 0 || u.allowedTopikIds.includes(t.id)) ? "remove" : "add")}
+                              checked={dariMataKuliah(u, t) || topikTerbuka(u, t.id)}
+                              disabled={dariMataKuliah(u, t)}
+                              onCheckedChange={() => patchTopik(u, [t.id], topikTerbuka(u, t.id) ? "remove" : "add")}
                             />
                             {t.nama}
                           </label>
@@ -170,9 +182,14 @@ function RolesPage() {
                   );
                 })}
               </div>
-              {u.allowedTopikIds.length === 0 && (
+              {tanpaBatas(u) && (
                 <p className="mt-2 text-label text-muted-foreground">
                   (Kosong = boleh akses semua topik)
+                </p>
+              )}
+              {u.mataKuliahIds.length > 0 && (
+                <p className="mt-2 text-label text-muted-foreground">
+                  Topik dari mata kuliah akun ini selalu terbuka.
                 </p>
               )}
             </div>

@@ -46,10 +46,12 @@ export function adminRuntime(callerId = () => "admin") {
       "@/lib/server/db/auth": auth,
       "@/lib/server/db/same-origin": load("src/lib/server/db/same-origin.ts"),
     }).Route.server.handlers,
-    users: () => load("src/lib/server/users/functions.ts", {
+    users: (session = {}) => load("src/lib/server/users/functions.ts", {
       ...shared, "@/lib/cbt/hash": hash,
       "../db/session": {
+        readSessionToken: () => null,
         deleteSessionsForUser: async (userId) => (await prisma.session.deleteMany({ where: { userId } })).count,
+        ...session,
       },
     }),
     akademik: () => load("src/lib/server/akademik/functions.ts", {

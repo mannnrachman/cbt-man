@@ -17,7 +17,7 @@ export async function examRuntime() {
     "../db/prisma": { prisma }, "@/lib/server/db/prisma": { prisma },
     "../db/auth": r.auth, "../db/audit": r.audit,
     "@/lib/cbt/rate-limit": { checkRateLimit: () => ({ ok: true }), clearRateLimit() {} },
-    "../db/session": { deleteSessionsForUser: async () => {} },
+    "../db/session": { deleteSessionsForUser: async () => {}, readSessionToken: caller },
     "@/lib/server/db/auth": r.auth,
     "@/lib/server/db/session": {
       readSessionToken: caller, validateSession: (id) => prisma.user.findUnique({ where: { id } }),

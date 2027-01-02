@@ -45,6 +45,8 @@ Format ini mengikuti prinsip [Keep a Changelog](https://keepachangelog.com/id/1.
 
 ### Fixed
 
+- Hak akses topik untuk staf yang dibatasi mata kuliah kini hanya menambah atau mengurangi topik yang dipilih, dan halaman Hak Akses Role menampilkan akses yang sebenarnya.
+- "Terapkan token ke semua ujian" kini juga berlaku untuk kode acak, melewati ujian yang sudah berakhir, dan menyebut jumlah ujian yang menerima token.
 - **Perlu dicek:** menu yang dimatikan untuk suatu role kini juga menutup fungsinya di server. Token memerlukan menu Paket Ujian, pantauan ujian memerlukan menu Peserta atau Paket Ujian, dan menghapus hasil memerlukan menu Paket Ujian atau Hasil.
 - Kode token tidak lagi terkirim ke Evaluator atau role tanpa menu Paket Ujian.
 - Login hanya memberi tahu bahwa akun nonaktif bila passwordnya benar.
@@ -120,6 +122,9 @@ Format ini mengikuti prinsip [Keep a Changelog](https://keepachangelog.com/id/1.
 - Staf hanya menerima token, sesi, dan peserta dari ujian yang seluruhnya dalam cakupannya, dan satu topik tambahan tidak lagi cukup untuk menghapus modulnya. Evaluator tidak dapat menghentikan ujian yang sedang berjalan.
 - Gunakan override `effect@3.22.1` untuk `@prisma/config@7.10.1` (celah ReDoS) dan `mysql2@3.27.0` (celah SQL injection). Keduanya paket bawaan CLI Prisma; aplikasi ini tidak memakai MySQL.
 - Penyiapan demo wajib memakai `NODE_ENV=development`, URL SQLite lokal absolut, dan konfirmasi path database sebenarnya sebelum Prisma diinisialisasi.
+- File bank soal dan petunjuk ujian kini mengikuti cakupan mata kuliah secara konsisten, termasuk saat menyimpan dan mengimpor soal serta untuk salinan soal pada ujian. File yang Anda unggah sendiri dan isi lama tetap dapat dipakai.
+- Mengganti password mengakhiri login lama akun itu. Peserta yang sedang ujian cukup masuk lagi dan melanjutkan dengan jawaban yang sudah tersimpan.
+- Peserta tidak lagi menerima data pemakai sebelumnya saat memasukkan token bersama.
 
 ### Deprecated
 

@@ -16,11 +16,11 @@ import type { Ujian, TokenUjian } from "@/lib/cbt/types";
 import { isExamManagerRole, isOperatorRole } from "@/lib/cbt/roles";
 import { requireAuditLog, writeAuditLog } from "../db/audit";
 import { DataError, pesanGalat } from "../db/galat";
-import { Prisma } from "@prisma/client";
 import { stringifyJson, toBigInt, toNumber, parseJson } from "../db/json";
 import { mapToken, mapUjian, mapWaktuKhusus, type UserRow } from "../repos/mappers";
 import { peringatanHasilTerbuka } from "../repos/result-release";
 import { getExamAvailabilityStatus, isExamAvailable, jadwalPribadi } from "@/lib/cbt/availability";
+import { pastikanFileBolehDipakai } from "../files/functions";
 import { parsePayload, tokenWriteSchema, ujianColumns, ujianWriteSchema } from "../repos/write-schemas";
 import { plainText } from "@/lib/cbt/sanitize";
 import { getKeyError } from "@/lib/cbt/scoring";
@@ -141,11 +141,14 @@ export const mutateUjianServer = createServerFn({ method: "POST" })
 					if (!(await operatorCanTouchUjian(caller, id))) return { ok: false as const, error: "Forbidden" };
 				} else {
 					const item = payload as Ujian;
-					const existing = await prisma.ujian.findUnique({ where: { id: item.id }, select: { id: true } });
+					const existing = await prisma.ujian.findUnique({ where: { id: item.id }, select: { deskripsi: true } });
 					if ((existing && !(await operatorCanTouchUjian(caller, item.id)))
 						|| !(await operatorCanTouchUjianInput(caller, item))) {
 						return { ok: false as const, error: "Forbidden" };
 					}
+					await pastikanFileBolehDipakai(
+						caller, [{ detail: ujianColumns(item).deskripsi }], existing ? [{ detail: existing.deskripsi }] : [],
+					);
 				}
 			} else if (caller.role !== "super_admin") {
 				return { ok: false as const, error: "Forbidden" };
@@ -436,6 +439,8 @@ export function isValidTokenCode(code: string): boolean {
 const bolehKelolaToken = async (caller: UserRow) =>
 	caller.role === "super_admin" || (isExamManagerRole(caller.role) && (await operatorHasNav(caller, "ujian")));
 
+const MAX_TOKEN_ROWS = 10_000;
+
 export const generateExamTokensServer = createServerFn({ method: "POST" })
 	.validator(
 		z.object({
@@ -459,23 +464,31 @@ export const generateExamTokensServer = createServerFn({ method: "POST" })
 		const exam = await prisma.ujian.findUnique({ where: { id: data.ujianId } });
 		if (!exam) return { ok: false as const, error: "Ujian tidak ditemukan" };
 
-		let targetUjianIds = [data.ujianId];
+		const target = new Set([data.ujianId]);
 		if (data.applyToAll) {
-			const allUjians = await prisma.ujian.findMany({ select: { id: true } });
-			if (caller.role === "super_admin") {
-				targetUjianIds = allUjians.map((u) => u.id);
-			} else {
-				targetUjianIds = [];
-				for (const u of allUjians) {
-					if (await operatorCanTouchUjian(caller, u.id)) {
-						targetUjianIds.push(u.id);
-					}
-				}
+			const now = BigInt(Date.now());
+			const belumBerakhir = await prisma.ujian.findMany({
+				where: {
+					OR: [
+						{ endAt: null },
+						{ endAt: { gt: now } },
+						// Masih ada yang mengerjakan atau akan ujian dengan waktu khusus.
+						{ waktuKhusus: { some: { endAt: { gt: now } } } },
+						{ sesi: { some: { status: "sedang" } } },
+					],
+				},
+				select: { id: true },
+			});
+			for (const { id } of belumBerakhir) {
+				if (caller.role === "super_admin" || (await operatorCanTouchUjian(caller, id))) target.add(id);
 			}
+		}
+		const targetUjianIds = [...target];
+		if (!data.customKode && data.jumlah * targetUjianIds.length > MAX_TOKEN_ROWS) {
+			return { ok: false as const, error: `${data.jumlah} kode untuk ${targetUjianIds.length} ujian terlalu banyak. Kurangi jumlah kode atau buat untuk ujian ini saja.` };
 		}
 
 		const expireAt = data.expireAtMs ? toBigInt(data.expireAtMs) : null;
-		const created: TokenUjian[] = [];
 		await requireAuditLog({
 			userId: caller.id,
 			userRole: caller.role,
@@ -500,43 +513,33 @@ export const generateExamTokensServer = createServerFn({ method: "POST" })
 				}
 				return rows;
 			});
-			return { ok: true as const, tokens: tokens.filter((token) => token.ujianId === data.ujianId).map(mapToken) };
+			return { ok: true as const, jumlahUjian: targetUjianIds.length, tokens: tokens.filter((token) => token.ujianId === data.ujianId).map(mapToken) };
 		}
 
 		const length = data.length ?? DEFAULT_TOKEN_LENGTH;
-		let attempts = 0;
 		const maxAttempts = data.jumlah * (1 + MAX_TOKEN_COLLISION_RETRIES);
-
-		while (created.length < data.jumlah && attempts < maxAttempts) {
-			const code = generateTokenCode(length);
-			attempts++;
-			try {
-				const row = await prisma.tokenUjian.create({
-					data: {
-						id: uid("tk_"),
-						ujianId: data.ujianId,
-						kode: code,
-						expireAt,
-					},
-				});
-				created.push(mapToken(row));
-			} catch (err) {
-				if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
-					continue;
-				}
-				throw err;
+		const tokens = await prisma.$transaction(async (tx) => {
+			const used = new Set(
+				(await tx.tokenUjian.findMany({ where: { ujianId: { in: targetUjianIds } }, select: { kode: true } })).map((row) => row.kode),
+			);
+			const codes: string[] = [];
+			for (let attempts = 0; codes.length < data.jumlah && attempts < maxAttempts; attempts++) {
+				const code = generateTokenCode(length);
+				if (used.has(code)) continue;
+				used.add(code);
+				codes.push(code);
 			}
+			if (codes.length < data.jumlah) return null;
+			const rows = targetUjianIds.flatMap((ujianId) => codes.map((kode) => ({
+				id: uid("tk_"), ujianId, kode, dipakaiOleh: null, dipakaiAt: null, expireAt,
+			})));
+			await tx.tokenUjian.createMany({ data: rows });
+			return rows.filter((row) => row.ujianId === data.ujianId);
+		});
+		if (!tokens) {
+			return { ok: false as const, error: `Gagal membuat token unik setelah ${maxAttempts} percobaan; tidak ada token yang dibuat.` };
 		}
-
-		if (created.length < data.jumlah) {
-			return {
-				ok: false as const,
-				error: `Gagal membuat token unik setelah ${maxAttempts} percobaan; berhasil ${created.length} dari ${data.jumlah}`,
-				created: created.length,
-			};
-		}
-
-		return { ok: true as const, tokens: created };
+		return { ok: true as const, jumlahUjian: targetUjianIds.length, tokens: tokens.map(mapToken) };
 	});
 
 export const deleteExamTokenServer = createServerFn({ method: "POST" })
@@ -678,7 +681,8 @@ export const claimExamToken = createServerFn({ method: "POST" })
 		clearRateLimit(caller.id, "claimToken");
 		return {
 			ok: true as const,
-			token: mapToken(token),
+			// Token dipakai bersama; pemakai sebelumnya bukan urusan peserta ini.
+			token: { ...mapToken(token), dipakaiOleh: undefined, dipakaiAt: undefined },
 		};
 	});
 
