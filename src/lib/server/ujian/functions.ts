@@ -288,6 +288,18 @@ export const extendJadwalUjianServer = createServerFn({ method: "POST" })
 					data: { endAt: BigInt(data.newEndAt) },
 				});
 				if (updated.count !== 1) throw new ExamScheduleValidationError("Jadwal ujian telah berubah. Muat ulang lalu coba lagi.");
+				// endsAt peserta tidak pernah melewati endAt ujian, jadi keduanya harus bergeser bersama.
+				if (exam.endAt === null) {
+					await tx.sesiUjian.updateMany({
+						where: { ujianId: data.ujianId, status: "sedang", endsAt: { gt: BigInt(data.newEndAt) } },
+						data: { endsAt: BigInt(data.newEndAt) },
+					});
+				} else {
+					await tx.sesiUjian.updateMany({
+						where: { ujianId: data.ujianId, status: "sedang", endsAt: { not: null } },
+						data: { endsAt: { increment: BigInt(data.newEndAt) - exam.endAt } },
+					});
+				}
 				const auditResult = await writeAuditLog({
 					userId: caller.id,
 					userRole: caller.role,

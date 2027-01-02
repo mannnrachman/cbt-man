@@ -361,6 +361,15 @@ export const mutatePenawaranMembershipServer = createServerFn({ method: "POST" }
 		const caller = await requireSuperAdmin();
 		if (!caller) return { ok: false as const, error: "Akses ditolak: Hanya Super Admin yang diizinkan." };
 		try {
+			const removedIds = data.expectedPesertaIds.filter((id) => !data.pesertaIds.includes(id));
+			const running = removedIds.length === 0 ? [] : await prisma.sesiUjian.findMany({
+				where: { status: "sedang", pesertaId: { in: removedIds }, ujian: { penawaranId: data.id } },
+				select: { peserta: { select: { namaLengkap: true } } },
+			});
+			if (running.length > 0) {
+				const nama = [...new Set(running.map((item) => item.peserta.namaLengkap))].join(", ");
+				return { ok: false as const, error: `${nama} sedang mengerjakan ujian kelas ini dan belum dapat dikeluarkan.` };
+			}
 			await audit(caller, "penawaran", "membership", data);
 			const row = await prisma.$transaction((tx) => compareAndSetMembership(
 				async () => (await tx.penawaranMataKuliah.updateMany({

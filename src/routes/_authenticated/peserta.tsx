@@ -9,6 +9,7 @@ import { LogOut, Sun, Moon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useConfirmDialog } from "@/components/cbt/ConfirmDialog";
 import { useAuthStore } from "@/lib/cbt/auth-store";
+import { clearBackupsOnLogout, countBackedUpAnswers } from "@/lib/cbt/answer-backup";
 import { configRepo, hydrateRepos } from "@/lib/cbt/repos";
 import { cn } from "@/lib/utils";
 import { useEffect, useState } from "react";
@@ -95,15 +96,19 @@ function PesertaLayout() {
 						title="Keluar"
 						onClick={async () => {
 							if (isKerjakan) {
+								const unsaved = countBackedUpAnswers();
 								const ok = await confirm({
 									title: "Keluar dari ujian?",
-									description: "Waktu akan terus berjalan.",
+									description: unsaved > 0
+										? `${unsaved} jawaban belum tersimpan di server dan akan hilang. Waktu akan terus berjalan.`
+										: "Waktu akan terus berjalan.",
 									confirmLabel: "Keluar",
 									icon: <LogOut className="h-5 w-5" />,
 									destructive: false,
 								});
 								if (!ok) return;
 							}
+							clearBackupsOnLogout();
 							await logout();
 							navigate({ to: "/login" });
 						}}

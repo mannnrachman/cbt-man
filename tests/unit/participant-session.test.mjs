@@ -74,7 +74,7 @@ test("participant route never writes through the generic session repository", ()
   );
 
   assert.doesNotMatch(route, /sesiRepo\.(upsert|flush)/);
-  assert.match(route, /saveParticipantSession\(sesiRef\.current, true\)/);
+  assert.match(route, /saveParticipantSession\(sesiRef\.current, true, timeUp\)/);
   assert.doesNotMatch(route, /\bconfirm\(/);
   assert.match(route, /<Dialog open=\{showSubmitDialog\}/);
   assert.match(route, /Ya, kumpulkan/);
@@ -85,20 +85,20 @@ test("participant route never writes through the generic session repository", ()
   assert.match(server, /timedOut && \(data\.action !== "submit"/);
 });
 
-test("participant transport failures roll back the optimistic session slice", () => {
+test("a failed participant save never replaces the answers on screen", () => {
   const repos = readFileSync(new URL("../../src/lib/cbt/repos.ts", import.meta.url), "utf8");
+  const start = repos.indexOf("export function saveParticipantSession(");
+  const save = repos.slice(start, repos.indexOf("function upsertArrayItem", start));
+  assert.ok(start > 0);
+  // Rollback and re-hydration on failure used to erase answers typed while offline.
+  assert.doesNotMatch(save, /rollback|notifyMutationFailure|hydrateRepos/);
+  assert.match(save, /if \(result\.ok\) \{[\s\S]*cache\.sesi = next/);
+
   const route = readFileSync(
     new URL("../../src/routes/_authenticated/peserta.ujian.$id.kerjakan.tsx", import.meta.url),
     "utf8",
   );
-
-  assert.match(repos, /rollbackParticipantSession\(previousSnapshot, optimistic\)/);
-  assert.match(repos, /structuredClone\(previous\)/);
-  assert.match(repos, /if \(current !== optimistic\) return/);
-  assert.match(repos, /saveParticipantSesiServer\([\s\S]*?\.catch\(\(error\) =>/);
-  assert.match(repos, /notifyMutationFailure\("jawaban ujian", message\)/);
-  assert.match(route, /sesiRepo\.byId\(nextSesi\.id\)/);
-  assert.match(route, /sesiRef\.current !== nextSesi/);
+  assert.match(route, /if \(!user \|\| !ujian \|\| sesiRef\.current\) return/);
 });
 
 test("participant polling reads only the current session state", () => {

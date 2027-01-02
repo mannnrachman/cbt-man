@@ -6,7 +6,7 @@
 
 import type { User, Ujian } from "./types";
 import { isExamManagerRole } from "./roles";
-import { topikRepo, soalRepo, modulRepo, ujianRepo, penawaranRepo } from "./repos";
+import { topikRepo, soalRepo, modulRepo, ujianRepo } from "./repos";
 
 export function isUnrestricted(user: User | null | undefined): boolean {
   if (!user) return false;
@@ -125,38 +125,4 @@ export function visibleUjians(user: User | null | undefined) {
     (u.mataKuliahId && mkSet.has(u.mataKuliahId)) || 
     u.topicSets.some((ts) => set.has(ts.topikId))
   );
-}
-
-// ---------------- Peserta exam-group assignment ----------------
-//
-// Exam assignment is enforced at three layers, all backed by the same
-// predicate below:
-//   1. Dashboard list filters out exams outside the participant's group
-//      (`src/routes/_authenticated/peserta.index.tsx`).
-//   2. Pre-exam direct URL is blocked before token redemption / session
-//      creation (`src/routes/_authenticated/peserta.ujian.$id.tsx`).
-//   3. Server session creation re-checks assignment via
-//      `pesertaCanTouchUjian` before producing a sesi, so stale client
-//      state cannot bypass the policy (`src/lib/server/sesi/functions.ts`).
-//
-// A participant must be explicitly assigned to at least one exam group.
-export function isParticipantAssignedToExam(
-  user: User | null | undefined,
-  ujian: Pick<Ujian, "groupIds" | "status" | "penawaranId">,
-): boolean {
-  if (!user) return false;
-  if (ujian.status !== "published") return false;
-  const groupIds = ujian.groupIds ?? [];
-  const offering = ujian.penawaranId ? penawaranRepo.byId(ujian.penawaranId) : undefined;
-  return !!offering?.pesertaIds.includes(user.id) || (!!user.unitId && groupIds.includes(user.unitId));
-}
-
-/**
- * Combined predicate for the peserta pre-exam entrypoint. Today it is
- * just the assignment check, but having a single named entrypoint means
- * future availability/feature flags (e.g. token-aktif gating) can be
- * added without changing the route signature.
- */
-export function participantCanAccessUjian(user: User | null | undefined, ujian: Ujian): boolean {
-  return isParticipantAssignedToExam(user, ujian);
 }

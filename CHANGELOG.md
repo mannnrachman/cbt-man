@@ -45,6 +45,11 @@ Format ini mengikuti prinsip [Keep a Changelog](https://keepachangelog.com/id/1.
 
 ### Fixed
 
+- Peserta kini dapat melihat, memulai, dan mengumpulkan ujian yang pesertanya hanya dari kelas mata kuliah.
+- Jawaban tidak lagi hilang saat koneksi putus: jawaban disimpan ulang otomatis, bertahan setelah halaman dimuat ulang, dan jumlah yang belum tersimpan ditampilkan.
+- Perubahan kelas, unit, atau prodi tidak lagi memutus ujian yang sudah dimulai, dan peserta yang sedang mengerjakan tidak dapat dikeluarkan dari kelas.
+- Paksa kumpulkan selalu menilai jawaban terakhir yang tersimpan.
+- Waktu ujian mengikuti jam server. Ujian yang lewat waktu ditutup dan dinilai otomatis, perpanjangan jadwal menambah waktu semua peserta yang sedang mengerjakan, dan durasi yang melebihi jadwal diberi peringatan.
 - Soal dan kunci ujian yang sudah terbit hanya dapat dikoreksi sebelum ujian mulai. Selama ujian berjalan bank soalnya terkunci, dan nilai pilihan ganda tidak pernah dihitung ulang setelah ujian. Perubahan kunci dicatat di audit log beserta kunci lama dan barunya.
 - Kunci, pembahasan, dan nilai baru terbuka setelah ujian berakhir dan tidak ada peserta yang masih mengerjakan.
 - Ujian yang sudah memiliki hasil peserta tidak dapat dihapus.

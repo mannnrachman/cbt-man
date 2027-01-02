@@ -622,7 +622,7 @@ function UjianEditor() {
               Perpanjang Jadwal Ujian
             </DialogTitle>
             <DialogDescription className="text-label text-muted-foreground">
-Perpanjang batas mulai ujian baru. Batas waktu sesi peserta yang sudah berjalan tidak berubah; gunakan pengelolaan sesi terpisah untuk peserta tersebut.
+              Geser waktu selesai ujian. Sisa waktu peserta yang sedang mengerjakan bertambah sebanyak menit yang sama.
             </DialogDescription>
           </DialogHeader>
 
@@ -649,7 +649,7 @@ Perpanjang batas mulai ujian baru. Batas waktu sesi peserta yang sudah berjalan 
                 className="w-full text-sm"
               />
               <p className="text-label text-muted-foreground">
-                Berlaku untuk peserta yang memulai sesi baru. Sesi yang sudah berjalan tidak berubah.
+                Berlaku untuk peserta yang belum mulai dan yang sedang mengerjakan. Ujian yang sudah dikumpulkan tidak dibuka kembali.
               </p>
             </div>
           </div>
@@ -785,6 +785,13 @@ Perpanjang batas mulai ujian baru. Batas waktu sesi peserta yang sudah berjalan 
               Durasi pengerjaan masing-masing peserta adalah <strong>{u.durasiMenit} menit</strong> sejak peserta memulai sesi.
             </span>
           </div>
+          {u.beginAt !== undefined && u.endAt !== undefined && u.endAt > u.beginAt &&
+            u.durasiMenit * 60_000 > u.endAt - u.beginAt && (
+            <p role="alert" className="rounded-lg border border-warn bg-warn/10 p-3 text-label font-medium text-warn">
+              Durasi {u.durasiMenit} menit lebih panjang dari rentang jadwal ({Math.floor((u.endAt - u.beginAt) / 60_000)} menit).
+              Ujian tetap berhenti pada waktu selesai, jadi peserta tidak mendapat durasi penuh.
+            </p>
+          )}
         </CardContent>
       </Card>
 

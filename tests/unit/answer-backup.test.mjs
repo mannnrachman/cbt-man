@@ -1,0 +1,76 @@
+import { strict as assert } from "node:assert";
+import { beforeEach, test } from "node:test";
+import {
+  clearBackupsOnLogout,
+  countBackedUpAnswers,
+  keepBackupsOnlyFor,
+  restoreAnswers,
+  retryDelay,
+  unsavedAnswers,
+  writeAnswerBackup,
+} from "../../src/lib/cbt/answer-backup.ts";
+import { serverNow, syncServerClock } from "../../src/lib/cbt/server-clock.ts";
+
+const answer = (soalId, jawabanEssay = "") => ({ soalId, jawabanIds: [], jawabanEssay, ragu: false });
+const saved = [answer("q1", "lama"), answer("q2")];
+
+beforeEach(() => {
+  const proto = {
+    getItem(key) { return Object.hasOwn(this, key) ? this[key] : null; },
+    setItem(key, value) { this[key] = String(value); },
+    removeItem(key) { delete this[key]; },
+  };
+  Object.defineProperty(globalThis, "localStorage", { value: Object.create(proto), configurable: true });
+  keepBackupsOnlyFor("a");
+});
+
+test("only answers the server has not accepted are counted, and option changes count", () => {
+  const local = [answer("q1", "baru"), answer("q2")];
+  assert.deepEqual(unsavedAnswers(local, saved).map((item) => item.soalId), ["q1"]);
+  assert.deepEqual(unsavedAnswers(saved, saved), []);
+  assert.equal(unsavedAnswers([{ ...saved[1], jawabanIds: ["x"] }], saved).length, 1);
+  assert.equal(unsavedAnswers([{ ...saved[1], ragu: true }], saved).length, 1);
+});
+
+test("unsaved answers survive a reload for the same session and user only", () => {
+  writeAnswerBackup("s1", "a", [answer("q2", "offline")]);
+  assert.equal(countBackedUpAnswers(), 1);
+  assert.deepEqual(restoreAnswers("s1", "a", saved).map((item) => item.jawabanEssay), ["lama", "offline"]);
+  assert.deepEqual(restoreAnswers("s2", "a", saved), saved);
+  assert.deepEqual(restoreAnswers("s1", "b", saved), saved);
+  writeAnswerBackup("s1", "a", []);
+  assert.equal(countBackedUpAnswers(), 0);
+});
+
+test("a damaged backup is ignored instead of breaking the exam page", () => {
+  for (const raw of ["{", "5", '[null,{"soalId":"q2"}]']) {
+    localStorage.setItem("cbtman:jawaban:a:s1", raw);
+    assert.deepEqual(restoreAnswers("s1", "a", saved), saved);
+  }
+});
+
+test("another user and logout clear the backup, and a late save cannot write it again", () => {
+  localStorage.setItem("theme", "dark");
+  writeAnswerBackup("s1", "a", [answer("q2", "rahasia")]);
+  keepBackupsOnlyFor("a");
+  assert.equal(countBackedUpAnswers(), 1, "the same user keeps the backup");
+  keepBackupsOnlyFor("b");
+  assert.equal(countBackedUpAnswers(), 0);
+
+  writeAnswerBackup("s1", "b", [answer("q2", "rahasia")]);
+  clearBackupsOnLogout();
+  writeAnswerBackup("s1", "b", [answer("q2", "rahasia")]);
+  assert.equal(countBackedUpAnswers(), 0);
+  assert.equal(localStorage.getItem("theme"), "dark");
+});
+
+test("retries back off and stay bounded", () => {
+  assert.deepEqual([1, 2, 3, 4, 50].map(retryDelay), [2_000, 4_000, 8_000, 15_000, 15_000]);
+});
+
+test("the exam clock follows the server and ignores changes to the PC clock", (t) => {
+  const server = Date.now() + 3_600_000;
+  syncServerClock(server);
+  t.mock.method(Date, "now", () => 0);
+  assert.ok(Math.abs(serverNow() - server) < 1_000);
+});

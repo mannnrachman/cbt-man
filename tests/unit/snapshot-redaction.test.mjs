@@ -148,7 +148,7 @@ test("kerjakan submits through the narrow server action and re-hydrates authorit
   assert.ok(!/function finalizeSesi\(/.test(src), "client must not construct submitted session state");
   assert.match(
     src,
-    /await saveParticipantSession\(sesiRef\.current, true\)/,
+    /await saveParticipantSession\(sesiRef\.current, true, timeUp\)/,
     "submit must use the narrow participant server action",
   );
   assert.match(src, /await hydrateRepos\(\)/, "submit must re-hydrate the authoritative snapshot");
@@ -156,12 +156,15 @@ test("kerjakan submits through the narrow server action and re-hydrates authorit
 
 test("updateJawaban syncs sesiRef before setSesi so submit never finalizes stale answers", () => {
   const src = read("src/routes/_authenticated/peserta.ujian.$id.kerjakan.tsx");
-  const fnIdx = src.indexOf("function updateJawaban(");
-  assert.ok(fnIdx > 0, "updateJawaban must exist");
-  const body = src.slice(fnIdx, fnIdx + 700);
-  const refIdx = body.indexOf("sesiRef.current = nextSesi");
-  const setIdx = body.indexOf("setSesi(nextSesi)");
-  assert.ok(refIdx > 0, "updateJawaban must update sesiRef.current synchronously");
+  const updateIdx = src.indexOf("function updateJawaban(");
+  assert.ok(updateIdx > 0, "updateJawaban must exist");
+  assert.match(src.slice(updateIdx, updateIdx + 700), /setLocalSesi\(nextSesi\)/);
+  const fnIdx = src.indexOf("function setLocalSesi(");
+  assert.ok(fnIdx > 0, "setLocalSesi must exist");
+  const body = src.slice(fnIdx, fnIdx + 200);
+  const refIdx = body.indexOf("sesiRef.current = next");
+  const setIdx = body.indexOf("setSesi(next)");
+  assert.ok(refIdx > 0, "setLocalSesi must update sesiRef.current synchronously");
   assert.ok(setIdx > refIdx, "sesiRef must be updated before setSesi (ref is the submit-time source)");
 });
 

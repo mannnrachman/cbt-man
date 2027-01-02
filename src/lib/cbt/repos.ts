@@ -13,6 +13,7 @@ import {
 import { mutatePenawaranMembershipServer } from "@/lib/server/akademik/functions";
 import { toast } from "sonner";
 import { participantQuestionId } from "./session-answers";
+import { syncServerClock } from "./server-clock";
 import { hitungEsaiBelumDinilai, soalSesi } from "./scoring";
 import type {
 	AppConfig,
@@ -106,6 +107,7 @@ export function invalidateReposCache(): void {
 }
 
 function applySnapshot(snapshot: Snapshot) {
+	syncServerClock(snapshot.serverNow);
 	cache.users = snapshot.users;
 	cache.unitAkademik = snapshot.unitAkademik;
 	cache.tahunAkademik = snapshot.tahunAkademik;
@@ -188,64 +190,68 @@ export async function deleteAllExamSessions(
 	return result;
 }
 
-export function getParticipantSessionState(sesiId: string) {
-	return getParticipantSesiStateServer({ data: { sesiId } });
+export async function getParticipantSessionState(sesiId: string) {
+	const result = await getParticipantSesiStateServer({ data: { sesiId }, signal: requestTimeout() });
+	if (result.ok) syncServerClock(result.serverNow);
+	return result;
 }
 
-let participantSessionPending: Promise<MutationResult> = Promise.resolve({ ok: true });
-
-function rollbackParticipantSession(previous: SesiUjian | undefined, optimistic: SesiUjian) {
-	const current = cache.sesi.find((item) => item.id === optimistic.id);
-	if (current !== optimistic) return;
-	const next = cache.sesi.slice();
-	if (previous) upsertArrayItem(next, previous);
-	else {
-		const idx = next.findIndex((item) => item.id === optimistic.id);
-		if (idx >= 0) next.splice(idx, 1);
-	}
-	cache.sesi = next;
+/** Jaringan yang putus dapat membuat request menggantung bermenit-menit dan menahan percobaan berikutnya. */
+function requestTimeout(): AbortSignal {
+	return AbortSignal.timeout(15_000);
 }
+
+export type ParticipantSaveResult = {
+	ok: boolean;
+	/** Server menyatakan sesi sudah ditutup; hanya saat itu jawaban di layar boleh diganti. */
+	closed?: boolean;
+	/** Alasan dari server. Kosong bila server tidak terjangkau. */
+	error?: string;
+	/** Batas waktu menurut server, dikirim saat pengumpulan otomatis datang terlalu awal. */
+	endsAt?: number;
+};
+
+let participantSessionPending: Promise<unknown> = Promise.resolve();
 
 export function saveParticipantSession(
 	sesi: SesiUjian,
 	submit = false,
-): Promise<MutationResult> {
-	const previous = cache.sesi.find((item) => item.id === sesi.id);
-	const previousSnapshot = previous ? structuredClone(previous) : undefined;
-	const optimistic = submit ? { ...sesi, status: "selesai" as const } : sesi;
-	const next = cache.sesi.slice();
-	upsertArrayItem(next, optimistic);
-	cache.sesi = next;
-
-	const request = () =>
-		saveParticipantSesiServer({
-			data: {
-				sesiId: sesi.id,
-				action: submit ? "submit" : "save",
-				jawaban: sesi.jawaban.map(({ soalId, jawabanIds, jawabanEssay, ragu }) => ({
-					soalId,
-					jawabanIds,
-					jawabanEssay,
-					ragu,
-				})),
-			},
-		})
-			.then((result) => {
-				if (!result.ok) {
-					rollbackParticipantSession(previousSnapshot, optimistic);
-					notifyMutationFailure("jawaban ujian", result.error ?? "Unknown error");
-				}
-				return result;
-			})
-			.catch((error) => {
-				rollbackParticipantSession(previousSnapshot, optimistic);
-				const message = error instanceof Error ? error.message : String(error);
-				notifyMutationFailure("jawaban ujian", message);
-				return { ok: false, error: message };
+	timeUp = false,
+): Promise<ParticipantSaveResult> {
+	const request = async (): Promise<ParticipantSaveResult> => {
+		try {
+			const result = await saveParticipantSesiServer({
+				data: {
+					sesiId: sesi.id,
+					action: submit ? "submit" : "save",
+					timeUp,
+					jawaban: sesi.jawaban.map(({ soalId, jawabanIds, jawabanEssay, ragu }) => ({
+						soalId,
+						jawabanIds,
+						jawabanEssay,
+						ragu,
+					})),
+				},
+				signal: requestTimeout(),
 			});
+			if (result.ok) {
+				// Cache hanya memuat jawaban yang sudah diterima server.
+				const next = cache.sesi.slice();
+				upsertArrayItem(next, submit ? { ...sesi, status: "selesai" } : sesi);
+				cache.sesi = next;
+			} else if ("serverNow" in result && result.serverNow !== undefined) {
+				syncServerClock(result.serverNow);
+			}
+			return result;
+		} catch (error) {
+			console.error("Jawaban belum terkirim", error);
+			return { ok: false };
+		}
+	};
 
-	participantSessionPending = participantSessionPending.then(request, request);
-	return participantSessionPending;
+	const pending = participantSessionPending.then(request);
+	participantSessionPending = pending;
+	return pending;
 }
 
 function upsertArrayItem<T extends { id: string }>(list: T[], item: T) {

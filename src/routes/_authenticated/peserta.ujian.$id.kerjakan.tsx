@@ -1,5 +1,7 @@
 import { useAuthStore } from "@/lib/cbt/auth-store";
-import { soalBySessionId, sesiRepo, ujianRepo, getParticipantSessionState, invalidateReposCache, hydrateRepos, saveParticipantSession } from "@/lib/cbt/repos";
+import { soalBySessionId, sesiRepo, ujianRepo, getParticipantSessionState, invalidateReposCache, hydrateRepos, saveParticipantSession, type ParticipantSaveResult } from "@/lib/cbt/repos";
+import { restoreAnswers, retryDelay, unsavedAnswers, writeAnswerBackup } from "@/lib/cbt/answer-backup";
+import { serverNow } from "@/lib/cbt/server-clock";
 import { armExamAlarm, startExamAlarm, stopExamAlarm } from "@/lib/cbt/exam-alarm";
 import {
   examScreenPhase,
@@ -36,6 +38,8 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+
+const AUTOSAVE_DELAY_MS = 2_000;
 
 export const Route = createFileRoute(
   "/_authenticated/peserta/ujian/$id/kerjakan",
@@ -79,7 +83,7 @@ function RouteComponent() {
   const [sesi, setSesi] = useState<SesiUjian | null>(null);
 
   const [idx, setIdx] = useState(0);
-  const [now, setNow] = useState(Date.now());
+  const [now, setNow] = useState(serverNow);
   const [pollingError, setPollingError] = useState(false);
   const [saveTracker, setSaveTracker] = useState(SAVE_INITIAL);
   const saveStatus: SaveState = saveTracker.state;
@@ -93,6 +97,13 @@ function RouteComponent() {
   };
   const submittingRef = useRef(false);
   const saveTimer = useRef<NodeJS.Timeout | null>(null);
+  const savingRef = useRef<Promise<void> | null>(null);
+  const savedRef = useRef<SesiUjian["jawaban"]>([]); // versi yang sudah diterima server
+  const failuresRef = useRef(0);
+  const nextTimeUpRef = useRef(0);
+  const closedRef = useRef(false);
+  const [unsavedCount, setUnsavedCount] = useState(0);
+  const [saveProblem, setSaveProblem] = useState<string | null>(null);
 
   const [showList, setShowList] = useState(false);
   const [showSubmitDialog, setShowSubmitDialog] = useState(false);
@@ -101,12 +112,18 @@ function RouteComponent() {
   const [rightTab, setRightTab] = useState<"navigasi" | "kalkulator">("navigasi");
   const [mobileTab, setMobileTab] = useState<"navigasi" | "kalkulator">("navigasi");
 
+  // Sesi dibaca dari cache sekali saja. Setelah itu jawaban di layar yang berlaku, walaupun cache
+  // dimuat ulang dari server.
   useEffect(() => {
-    if (!user || !ujian) return;
+    if (!user || !ujian || sesiRef.current) return;
     const active = sesiRepo.all().find(
       (x) => x.ujianId === ujian.id && x.pesertaId === user.id && x.status === "sedang"
     );
-    setSesi(active || null);
+    if (active) {
+      savedRef.current = active.jawaban;
+      setLocalSesi({ ...active, jawaban: restoreAnswers(active.id, user.id, active.jawaban) });
+      refreshUnsaved();
+    }
     setSesiDicari(true);
   }, [user, ujian]);
 
@@ -123,7 +140,7 @@ function RouteComponent() {
   const endsAt = useMemo(() => {
     if (!sesi || !ujian) return 0;
     if (sesi.endsAt) return sesi.endsAt;
-    const start = sesi.mulaiAt || Date.now();
+    const start = sesi.mulaiAt || serverNow();
     return start + (ujian.durasiMenit || 60) * 60 * 1000;
   }, [sesi, ujian]);
 
@@ -134,9 +151,6 @@ function RouteComponent() {
   const examLockedRef = useRef(examLocked);
   const leaveInFlightRef = useRef(false);
   const leaveQuietUntilRef = useRef(0);
-  useEffect(() => {
-    sesiRef.current = sesi;
-  }, [sesi]);
   useEffect(() => {
     showListRef.current = showList;
   }, [showList]);
@@ -194,10 +208,7 @@ function RouteComponent() {
       leaveInFlightRef.current = true;
       leaveQuietUntilRef.current = Date.now() + 1500;
       try {
-        const pending = sesiRef.current;
-        if (pending) {
-          await saveParticipantSession(pending);
-        }
+        await saveNow(true);
         if (!isSubscribed || submittingRef.current) return;
         const result = await reportExamViolation({ data: { sesiId: activeSesiId } });
         if (!isSubscribed || submittingRef.current) return;
@@ -242,17 +253,20 @@ function RouteComponent() {
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("blur", onBlur);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeSesiId, activeSesiStatus]);
 
   useEffect(() => {
     if (!activeSesiId || !activeUjianId || activeSesiStatus === "selesai") return;
+    closedRef.current = false;
+    if (unsavedAnswers(sesiRef.current?.jawaban ?? [], savedRef.current).length > 0) {
+      scheduleSave(AUTOSAVE_DELAY_MS);
+    }
     const interval = setInterval(() => {
-      const n = Date.now();
+      const n = serverNow();
       setNow(n);
-      if (n >= endsAt) {
-        clearInterval(interval);
-        submit("Waktu Habis");
-      }
+      // Hanya server yang menutup ujian; bila pengumpulan gagal atau ditolak, detak berikutnya mencoba lagi.
+      if (n >= endsAt && performance.now() >= nextTimeUpRef.current) void submit(true);
     }, 1000);
 
     let pollInFlight = false;
@@ -266,18 +280,10 @@ function RouteComponent() {
         if (result.ok) {
           setPollingError(false);
           if (result.sesi.status === "selesai") {
-            if (examLockedRef.current) return;
-            invalidateReposCache();
-            await hydrateRepos();
-            if (!pollingActive) return;
-            toast.warning("Ujian telah dihentikan oleh pengawas.");
-            navigate({
-              to: "/peserta/ujian/$id/hasil",
-              params: { id: activeUjianId },
-            });
+            if (!submittingRef.current) await finishClosed();
           } else if (result.sesi.endsAt && sesiRef.current && result.sesi.endsAt !== sesiRef.current.endsAt) {
             // Safely merge endsAt without wiping local un-flushed answers
-            setSesi(prev => prev ? { ...prev, endsAt: result.sesi.endsAt } : prev);
+            setLocalSesi({ ...sesiRef.current, endsAt: result.sesi.endsAt });
             toast.info("Waktu ujian Anda telah diperbarui oleh pengawas.");
           }
         } else {
@@ -291,44 +297,135 @@ function RouteComponent() {
     }, 10000);
 
     const handleBeforeUnload = () => {
-      if (sesiRef.current) {
+      if (sesiRef.current && unsavedAnswers(sesiRef.current.jawaban, savedRef.current).length > 0) {
         void saveParticipantSession(sesiRef.current);
       }
     };
+    const handleOnline = () => {
+      nextTimeUpRef.current = 0;
+      void saveNow();
+    };
     window.addEventListener("beforeunload", handleBeforeUnload);
+    window.addEventListener("online", handleOnline);
 
     return () => {
       pollingActive = false;
       clearInterval(interval);
       clearInterval(pollInterval);
       window.removeEventListener("beforeunload", handleBeforeUnload);
+      window.removeEventListener("online", handleOnline);
+      cancelScheduledSave();
+      closedRef.current = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeSesiId, activeSesiStatus, activeUjianId, endsAt]);
 
-  function updateJawaban(partial: Partial<SesiUjian["jawaban"][0]>) {
-    if (!sesi) return;
-    dispatchSave({ type: "edit" });
-    const nextSesi = { ...sesi };
-    nextSesi.jawaban = [...nextSesi.jawaban];
-    nextSesi.jawaban[idx] = { ...nextSesi.jawaban[idx], ...partial };
-    // Keep the ref in sync synchronously: submit() reads sesiRef.current and
-    // must never finalize a session missing the very latest answer (the
-    // useEffect-based sync only runs after the next render commit).
-    sesiRef.current = nextSesi;
-    setSesi(nextSesi);
+  // The ref is the submit-time source: submit() must never finalize a session missing the very
+  // latest answer, and state only catches up after the next render.
+  function setLocalSesi(next: SesiUjian) {
+    sesiRef.current = next;
+    setSesi(next);
+  }
 
+  /** Perbarui jumlah jawaban yang belum diterima server beserta salinannya di browser. */
+  function refreshUnsaved(): number {
+    const current = sesiRef.current;
+    if (!current) return 0;
+    const unsaved = unsavedAnswers(current.jawaban, savedRef.current);
+    writeAnswerBackup(current.id, current.pesertaId, unsaved);
+    setUnsavedCount(unsaved.length);
+    return unsaved.length;
+  }
+
+  function cancelScheduledSave() {
     if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = null;
+  }
+
+  function scheduleSave(delay: number) {
+    cancelScheduledSave();
     saveTimer.current = setTimeout(() => {
-      const done = beginSave();
-      void saveParticipantSession(nextSesi).then((result) => {
+      saveTimer.current = null;
+      void saveNow();
+    }, delay);
+  }
+
+  async function saveNow(waitForRunning = false): Promise<void> {
+    while (savingRef.current) {
+      if (!waitForRunning) return;
+      await savingRef.current;
+    }
+    cancelScheduledSave();
+    const pending = sesiRef.current;
+    if (!pending || submittingRef.current || closedRef.current || examLockedRef.current) return;
+    // Setelah waktu habis hanya pengumpulan yang diterima server; itu diurus oleh hitung mundur.
+    if (pending.endsAt !== undefined && serverNow() >= pending.endsAt) return;
+    if (unsavedAnswers(pending.jawaban, savedRef.current).length === 0) return;
+
+    const done = beginSave();
+    savingRef.current = saveParticipantSession(pending)
+      .then(async (result) => {
         done(result.ok);
-        if (result.ok || sesiRef.current !== nextSesi) return;
-        const restored = sesiRepo.byId(nextSesi.id) ?? null;
-        sesiRef.current = restored;
-        setSesi(restored);
+        if (result.ok) {
+          savedRef.current = pending.jawaban;
+          failuresRef.current = 0;
+          setSaveProblem(null);
+          if (refreshUnsaved() > 0 && !closedRef.current) scheduleSave(AUTOSAVE_DELAY_MS);
+        } else if (result.closed) {
+          await finishClosed();
+        } else {
+          noteSaveFailure(result);
+          if (!closedRef.current) scheduleSave(retryDelay(failuresRef.current));
+        }
+      })
+      .finally(() => {
+        savingRef.current = null;
       });
-    }, 2000);
+    await savingRef.current;
+  }
+
+  function noteSaveFailure(result: ParticipantSaveResult) {
+    failuresRef.current += 1;
+    setSaveProblem(
+      result.error === "Forbidden"
+        ? "Sesi masuk Anda berakhir. Muat ulang halaman ini lalu masuk kembali."
+        : (result.error ?? "Koneksi ke server terputus."),
+    );
+  }
+
+  /** Server menyatakan sesi sudah ditutup: barulah jawaban di layar boleh diganti versi server. */
+  async function finishClosed() {
+    const current = sesiRef.current;
+    if (!current || closedRef.current || examLockedRef.current) return;
+    closedRef.current = true;
+    try {
+      invalidateReposCache();
+      await hydrateRepos();
+    } catch {
+      // Polling berikutnya mencoba lagi.
+      closedRef.current = false;
+      setPollingError(true);
+      return;
+    }
+    writeAnswerBackup(current.id, current.pesertaId, []);
+    toast.warning(
+      current.endsAt !== undefined && serverNow() >= current.endsAt
+        ? "Waktu ujian habis. Jawaban yang tersimpan di server sudah dikumpulkan."
+        : "Ujian sudah ditutup. Jawaban yang tersimpan di server sudah dikumpulkan.",
+    );
+    navigate({ to: "/peserta/ujian/$id/hasil", params: { id: current.ujianId } });
+  }
+
+  function updateJawaban(partial: Partial<SesiUjian["jawaban"][0]>) {
+    const current = sesiRef.current;
+    if (!current || closedRef.current || serverNow() >= endsAt) return;
+    dispatchSave({ type: "edit" });
+    const nextSesi = { ...current, jawaban: [...current.jawaban] };
+    nextSesi.jawaban[idx] = { ...nextSesi.jawaban[idx], ...partial };
+    setLocalSesi(nextSesi);
+    refreshUnsaved();
+    // Selama server tidak terjangkau, jeda percobaan ulang tidak dipercepat oleh ketikan.
+    if (failuresRef.current === 0 || !(saveTimer.current || savingRef.current)) scheduleSave(AUTOSAVE_DELAY_MS);
   }
 
   function toggleOption(jawabanId: string) {
@@ -352,64 +449,51 @@ function RouteComponent() {
   function handleNavigateIdx(newIdx: number) {
     if (!sesi) return;
     // Flush pending answer updates before moving to the next question
-    if (saveTimer.current) {
-      clearTimeout(saveTimer.current);
-      saveTimer.current = null;
-      if (sesiRef.current) {
-        const pending = sesiRef.current;
-        const done = beginSave();
-        void saveParticipantSession(pending).then((result) => {
-          done(result.ok);
-          if (result.ok || sesiRef.current !== pending) return;
-          const restored = sesiRepo.byId(pending.id) ?? null;
-          sesiRef.current = restored;
-          setSesi(restored);
-        });
-      }
-    }
+    if (failuresRef.current === 0) void saveNow();
     setIdx(newIdx);
   }
 
-  async function submit(reason?: string) {
-    if (submittingRef.current || !ujian || !sesiRef.current) return;
+  /** `timeUp`: hitung mundur habis. Server menolaknya bila menurut jamnya waktu belum habis. */
+  async function submit(timeUp = false) {
+    if (submittingRef.current || closedRef.current || !ujian || !sesiRef.current) return;
     submittingRef.current = true;
-    let done: ((ok: boolean) => void) | null = null;
-    try {
-      if (saveTimer.current) {
-        clearTimeout(saveTimer.current);
-        saveTimer.current = null;
-      }
-      done = beginSave();
-      const result = await saveParticipantSession(sesiRef.current, true);
-      done(result.ok);
-      if (!result.ok) {
-        toast.error("Gagal menyimpan jawaban. Coba kumpulkan lagi.");
-        submittingRef.current = false;
-        return;
-      }
-      // Re-hydrate from the server so the hasil page reads the authoritative
-      // server-computed score and the post-submit snapshot (answer keys and
-      // pembahasan are only exposed after selesai when the exam allows it).
-      // Non-fatal: the submit already persisted; a fresh load re-fetches.
-      try {
-        invalidateReposCache();
-        await hydrateRepos();
-      } catch {
-        invalidateReposCache();
-      }
-      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-      toast.success(
-        reason ? `Ujian disubmit (${reason})` : "Ujian berhasil disubmit",
-      );
-      navigate({
-        to: "/peserta/ujian/$id/hasil",
-        params: { id: ujian.id },
-      });
-    } catch {
-      done?.(false);
-      toast.error("Gagal menyimpan jawaban. Coba kumpulkan lagi.");
+    cancelScheduledSave();
+    const done = beginSave();
+    const pending = sesiRef.current;
+    const result = await saveParticipantSession(sesiRef.current, true, timeUp);
+    done(result.ok);
+    if (!result.ok) {
       submittingRef.current = false;
+      if (result.closed) return finishClosed();
+      if (result.endsAt !== undefined) {
+        // Jam sudah disamakan dengan server; lanjutkan ujian sampai batas waktu yang benar.
+        setLocalSesi({ ...sesiRef.current, endsAt: result.endsAt });
+      } else {
+        noteSaveFailure(result);
+        if (timeUp) nextTimeUpRef.current = performance.now() + Math.min(5_000, retryDelay(failuresRef.current));
+        else toast.error("Ujian belum terkumpul. Jawaban Anda masih ada di layar ini; coba kumpulkan lagi.");
+      }
+      if (refreshUnsaved() > 0) scheduleSave(retryDelay(failuresRef.current));
+      return;
     }
+    closedRef.current = true;
+    writeAnswerBackup(pending.id, pending.pesertaId, []);
+    // Re-hydrate from the server so the hasil page reads the authoritative
+    // server-computed score and the post-submit snapshot (answer keys and
+    // pembahasan are only exposed after selesai when the exam allows it).
+    // Non-fatal: the submit already persisted; a fresh load re-fetches.
+    try {
+      invalidateReposCache();
+      await hydrateRepos();
+    } catch {
+      invalidateReposCache();
+    }
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    toast.success(timeUp ? "Waktu habis. Ujian dikumpulkan." : "Ujian berhasil disubmit");
+    navigate({
+      to: "/peserta/ujian/$id/hasil",
+      params: { id: ujian.id },
+    });
   }
 
   const soalId = sesi?.soalIds[idx];
@@ -520,7 +604,7 @@ function RouteComponent() {
                     saveStatus === "failed" ? "text-warn" : "text-muted-foreground",
                   )}
                 >
-                  {SAVE_STATE_LABELS[saveStatus]}
+                  {unsavedCount > 0 && saveStatus !== "saving" ? `${unsavedCount} jawaban belum tersimpan` : SAVE_STATE_LABELS[saveStatus]}
                 </p>
               )}
 
@@ -550,6 +634,16 @@ function RouteComponent() {
               </Button>
             </div>
           </div>
+
+          {remaining === 0 ? (
+            <p role="alert" className="border-b border-destructive bg-destructive/10 px-4 py-2 text-ui font-medium text-destructive sm:px-8">
+              Waktu habis. Jawaban sedang dikumpulkan; jangan tutup halaman ini.
+            </p>
+          ) : saveProblem && unsavedCount > 0 ? (
+            <p role="alert" className="border-b border-warn bg-warn/10 px-4 py-2 text-ui font-medium text-warn sm:px-8">
+              {unsavedCount} jawaban belum tersimpan di server. {saveProblem} Sistem terus mencoba menyimpan; jangan tutup halaman ini.
+            </p>
+          ) : null}
 
           {/* Question & Options Scrollable Area */}
           <div className="flex-1 overflow-y-auto overflow-x-hidden relative bg-background">

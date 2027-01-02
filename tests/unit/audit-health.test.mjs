@@ -37,13 +37,16 @@ test("audit uses the transaction client and reports write failures", async () =>
 
 test("readiness retains dependency failure status without disclosing internals", async () => {
   let unavailable = false;
+  let sweeps = 0;
   const { Route } = load("../../src/routes/api.health.ts", {
     "@tanstack/react-router": { createFileRoute: () => (route) => route },
     "@/lib/server/db/prisma": { prisma: { async $queryRaw() { if (unavailable) throw new Error("private database path"); } } },
+    "@/lib/server/sesi/functions": { async sweepExpiredSesiServer() { sweeps++; throw new Error("sweep failed"); } },
   });
   const healthy = await Route.server.handlers.GET();
   assert.equal(healthy.status, 200);
   assert.deepEqual(await healthy.json(), { status: "ok" });
+  assert.equal(sweeps, 1, "a failing sweep must not fail readiness");
   unavailable = true;
   const failed = await Route.server.handlers.GET();
   assert.equal(failed.status, 503);

@@ -9,7 +9,8 @@ export const getCbtSnapshot = createServerFn({ method: "GET" }).handler(
 		await seedIfNeeded();
 		const caller = await requireCaller();
 		if (!caller) throw new Error("Unauthorized");
-		return buildSnapshotForUser(caller);
+		const snapshot = await buildSnapshotForUser(caller);
+		return { ...snapshot, serverNow: Date.now() };
 	},
 );
 
