@@ -1,5 +1,6 @@
 // Salinan jawaban yang belum diakui server, per peserta dan per sesi ujian. Salinan bertahan saat
-// halaman dimuat ulang, lalu dihapus setelah tersimpan, dikumpulkan, keluar, atau ganti pengguna.
+// halaman dimuat ulang dan saat sesi ditutup otomatis karena waktu habis, sebab pengawas dapat membukanya
+// lagi. Salinan dihapus setelah tersimpan, dikumpulkan, keluar, atau ganti pengguna.
 // Tiap salinan membawa versi yang mungkin sudah dimiliki server. Bila server ternyata memiliki versi
 // lain, jawaban itu sudah diganti dari komputer lain dan salinan di sini tidak boleh menimpanya.
 
@@ -11,7 +12,7 @@ const backupKey = (sesiId: string, userId: string) => `${PREFIX}${userId}:${sesi
 // Setelah keluar, penyimpanan yang masih berjalan tidak boleh menulis salinannya lagi.
 let loggedOut = false;
 
-function sameAnswer(a: JawabanSesi, b: JawabanSesi | undefined): boolean {
+export function sameAnswer(a: JawabanSesi, b: JawabanSesi | undefined): boolean {
   return (
     !!b &&
     a.jawabanEssay === b.jawabanEssay &&
@@ -21,12 +22,55 @@ function sameAnswer(a: JawabanSesi, b: JawabanSesi | undefined): boolean {
   );
 }
 
-export function unsavedAnswers(local: JawabanSesi[], saved: JawabanSesi[]): JawabanSesi[] {
+/** `sent`: dikirim tanpa balasan. Mungkin sudah diterima, jadi jawaban yang kembali seperti semula tetap harus dikirim. */
+export function unsavedAnswers(local: JawabanSesi[], saved: JawabanSesi[], sent: JawabanSesi[][] = []): JawabanSesi[] {
   const savedById = new Map(saved.map((item) => [item.soalId, item]));
-  return local.filter((item) => !sameAnswer(item, savedById.get(item.soalId)));
+  return local.filter(
+    (item) =>
+      !sameAnswer(item, savedById.get(item.soalId)) ||
+      sent.some((version) => version.some((entry) => entry.soalId === item.soalId && !sameAnswer(entry, item))),
+  );
 }
 
-type AnswerBackup = JawabanSesi & { dasar: JawabanSesi[] };
+export type AnswerBackup = JawabanSesi & { dasar: JawabanSesi[] };
+
+/** `known`: versi yang diterima server, disusul versi yang dikirim tetapi balasannya tidak sampai. */
+export function withBases(unsaved: JawabanSesi[], known: JawabanSesi[][]): AnswerBackup[] {
+  return unsaved.map((item) => {
+    const dasar: JawabanSesi[] = [];
+    for (const version of known) {
+      const answer = version.find((entry) => entry.soalId === item.soalId);
+      if (answer && !dasar.some((entry) => sameAnswer(entry, answer))) dasar.push(answer);
+    }
+    return { ...item, dasar };
+  });
+}
+
+/**
+ * Menyatukan layar dengan jawaban di server setelah kiriman dibalas. Soal yang tidak diubah di layar ini
+ * mengikuti server, yang diubah sesudah kiriman tetap. Bila server memegang versi lain untuk soal yang
+ * dikirim, `screenWins` menentukan mana yang berlaku.
+ */
+export function mergeServerAnswers(
+  local: JawabanSesi[],
+  atSend: JawabanSesi[],
+  sent: JawabanSesi[],
+  stored: JawabanSesi[],
+  screenWins: boolean,
+): { jawaban: JawabanSesi[]; diganti: number } {
+  let diganti = 0;
+  const find = (items: JawabanSesi[], soalId: string) => items.find((item) => item.soalId === soalId);
+  const jawaban = local.map((item) => {
+    const server = find(stored, item.soalId);
+    if (!server || sameAnswer(item, server) || !sameAnswer(item, find(atSend, item.soalId))) return item;
+    if (find(sent, item.soalId)) {
+      if (screenWins) return item;
+      diganti += 1;
+    }
+    return { ...item, ...server };
+  });
+  return { jawaban, diganti };
+}
 
 /** 2, 4, 8, lalu tiap 15 detik. */
 export function retryDelay(failures: number): number {
@@ -54,7 +98,6 @@ function parseBackup(raw: string | null): AnswerBackup[] {
   }
 }
 
-/** `known`: versi yang diterima server, disusul versi yang dikirim tetapi balasannya tidak sampai. */
 export function writeAnswerBackup(
   sesiId: string,
   userId: string,
@@ -64,17 +107,7 @@ export function writeAnswerBackup(
   if (loggedOut) return;
   try {
     if (unsaved.length === 0) localStorage.removeItem(backupKey(sesiId, userId));
-    else {
-      const backup = unsaved.map((item): AnswerBackup => {
-        const dasar: JawabanSesi[] = [];
-        for (const version of known) {
-          const answer = version.find((entry) => entry.soalId === item.soalId);
-          if (answer && !dasar.some((entry) => sameAnswer(entry, answer))) dasar.push(answer);
-        }
-        return { ...item, dasar };
-      });
-      localStorage.setItem(backupKey(sesiId, userId), JSON.stringify(backup));
-    }
+    else localStorage.setItem(backupKey(sesiId, userId), JSON.stringify(withBases(unsaved, known)));
   } catch {
     // Penyimpanan browser penuh atau diblokir: jawaban tetap ada di layar dan terus dicoba simpan.
   }

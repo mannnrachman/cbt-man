@@ -4,9 +4,11 @@ import {
   clearBackupsOnLogout,
   countBackedUpAnswers,
   keepBackupsOnlyFor,
+  mergeServerAnswers,
   restoreAnswers,
   retryDelay,
   unsavedAnswers,
+  withBases,
   writeAnswerBackup,
 } from "../../src/lib/cbt/answer-backup.ts";
 import { serverNow, syncServerClock } from "../../src/lib/cbt/server-clock.ts";
@@ -82,4 +84,21 @@ test("the exam clock follows the server and ignores changes to the PC clock", (t
   syncServerClock(server);
   t.mock.method(Date, "now", () => 0);
   assert.ok(Math.abs(serverNow() - server) < 1_000);
+});
+
+test("an answer put back while an earlier send is unconfirmed is still sent", () => {
+  const sent = [answer("q2", "terkirim")];
+  assert.deepEqual(unsavedAnswers(saved, saved, [sent]), [saved[1]]);
+  assert.deepEqual(withBases([saved[1]], [saved, sent])[0].dasar, [saved[1], sent[0]]);
+  writeAnswerBackup("s1", "a", [saved[1]], [saved, sent]);
+  assert.deepEqual(restoreAnswers("s1", "a", [saved[0], sent[0]]), saved);
+});
+
+test("a reply brings in answers from another screen without touching what was typed here", () => {
+  const atSend = [answer("q1", "lama"), answer("q2", "dikirim"), answer("q3")];
+  const local = [atSend[0], atSend[1], answer("q3", "diketik sesudahnya")];
+  const stored = [answer("q1", "layar lain"), answer("q2", "layar lain"), answer("q3", "layar lain")];
+  const merge = (screenWins) => mergeServerAnswers(local, atSend, [atSend[1]], stored, screenWins);
+  assert.deepEqual(merge(true), { jawaban: [stored[0], local[1], local[2]], diganti: 0 });
+  assert.deepEqual(merge(false), { jawaban: [stored[0], stored[1], local[2]], diganti: 1 });
 });

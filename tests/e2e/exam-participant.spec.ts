@@ -309,6 +309,45 @@ test("the health check closes and grades an expired exam without the participant
   expect(await row(id)).toMatchObject({ skorTotal: 10, maxSkor: 20 });
 });
 
+test("reloading the exam page is not counted as leaving it", async ({ page }) => {
+  const id = await seedExam();
+  await seedSession(id);
+  await login(page, id);
+  await page.goto(`/peserta/ujian/${id}/kerjakan`);
+  for (let i = 0; i < 3; i++) {
+    await expect(page.getByText("Soal pilihan")).toBeVisible();
+    await page.reload();
+  }
+  await page.waitForTimeout(2_000);
+  expect((await row(id))?.pelanggaran).toBe(0);
+});
+
+test("a session closed during an outage returns to the questions with its unsent answers once time is added", async ({
+  context,
+  page,
+}) => {
+  const id = await seedExam();
+  await seedSession(id);
+  await login(page, id);
+  await page.goto(`/peserta/ujian/${id}/kerjakan`);
+  await expect(page.getByText("Soal pilihan")).toBeVisible();
+  await context.setOffline(true);
+  await answerBoth(page, "Ditulis saat jaringan putus");
+  await db.sesiUjian.update({ where: { id }, data: { endsAt: BigInt(Date.now() - 2 * MINUTE) } });
+  await context.setOffline(false);
+  await page.waitForURL(/\/hasil$/, { timeout: 30_000 });
+  const closed = await row(id);
+  expect(closed?.status).toBe("selesai");
+  expect(closed?.selesaiAt).toBe(closed?.endsAt);
+
+  await db.sesiUjian.update({
+    where: { id },
+    data: { status: "sedang", selesaiAt: null, skorTotal: null, maxSkor: null, endsAt: BigInt(Date.now() + 10 * MINUTE) },
+  });
+  await page.waitForURL(/\/kerjakan$/, { timeout: 30_000 });
+  await expect.poll(async () => (await savedAnswers(id))[1].jawabanEssay, { timeout: 20_000 }).toBe("Ditulis saat jaringan putus");
+});
+
 test("the exam editor warns when the duration is longer than the schedule", async ({ page }) => {
   const id = await seedExam({ durasiMenit: 120 });
   const admin = `${id}-admin`;

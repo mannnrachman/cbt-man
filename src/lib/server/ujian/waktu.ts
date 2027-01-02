@@ -5,10 +5,12 @@ import { operatorCanTouchUjian, operatorHasNav, pesertaCanTouchUjian, requireCal
 import { writeAuditLog } from "../db/audit";
 import { uid } from "../db/id.server";
 import { pesanGalat } from "../db/galat";
-import { toNumber } from "../db/json";
+import { parseJson, stringifyJson, toNumber } from "../db/json";
 import type { UserRow } from "../repos/mappers";
 import { peringatanHasilTerbuka } from "../repos/result-release";
 import { isExamManagerRole } from "@/lib/cbt/roles";
+import { isClosedByDeadline } from "@/lib/cbt/state-machines";
+import type { SesiUjian } from "@/lib/cbt/types";
 
 /** An error whose message is meant for the user. */
 class WaktuError extends Error {}
@@ -100,7 +102,7 @@ export const ubahJadwalUjianServer = createServerFn({ method: "POST" })
 		}
 	});
 
-/** Tambahan menit untuk yang sedang mengerjakan, atau jam masuk sendiri untuk yang belum mulai. */
+/** Tambahan menit untuk yang sedang mengerjakan atau ditutup otomatis karena waktu habis, atau jam masuk sendiri untuk yang belum mulai. */
 export const beriWaktuKhususServer = createServerFn({ method: "POST" })
 	.validator(
 		z.object({
@@ -153,7 +155,7 @@ export const beriWaktuKhususServer = createServerFn({ method: "POST" })
 				}
 				const sesiById = new Map((await tx.sesiUjian.findMany({
 					where: { ujianId, pesertaId: { in: pesertaIds } },
-					select: { id: true, pesertaId: true, status: true, endsAt: true },
+					select: { id: true, pesertaId: true, status: true, endsAt: true, selesaiAt: true, gradedAt: true, jawaban: true },
 				})).map((item) => [item.pesertaId, item]));
 				const khususById = new Map((await tx.waktuKhusus.findMany({
 					where: { ujianId, pesertaId: { in: pesertaIds } },
@@ -163,20 +165,31 @@ export const beriWaktuKhususServer = createServerFn({ method: "POST" })
 				for (const { id, namaLengkap } of peserta) {
 					const sesi = sesiById.get(id);
 					if (waktu.jenis === "tambahan") {
-						if (sesi?.status !== "sedang" || sesi.endsAt === null) {
+						const dibukaLagi = !!sesi && isClosedByDeadline({
+							status: sesi.status, endsAt: toNumber(sesi.endsAt), selesaiAt: toNumber(sesi.selesaiAt), gradedAt: toNumber(sesi.gradedAt),
+						});
+						if (!sesi || sesi.endsAt === null || (sesi.status !== "sedang" && !dibukaLagi)) {
 							throw new WaktuError(
 								`Tambahan menit hanya untuk peserta yang sedang mengerjakan, sedangkan ${namaLengkap} ` +
 								(sesi ? "sudah mengumpulkan ujian." : "belum mulai. Beri jam masuk khusus."),
 							);
 						}
-						const endsAt = Number(sesi.endsAt) + waktu.menit * MENIT;
-						if (endsAt <= now) throw new WaktuError(`Waktu ${namaLengkap} sudah habis lebih lama dari tambahan itu.`);
+						// Waktu yang sudah habis ditambah mulai sekarang, supaya peserta benar-benar mendapat menitnya.
+						const endsAt = Math.max(Number(sesi.endsAt), now) + waktu.menit * MENIT;
 						const updated = await tx.sesiUjian.updateMany({
-							where: { id: sesi.id, status: "sedang", endsAt: sesi.endsAt },
-							data: { endsAt: BigInt(endsAt), tambahanMenit: { increment: waktu.menit } },
+							where: { id: sesi.id, status: sesi.status, endsAt: sesi.endsAt, selesaiAt: sesi.selesaiAt, gradedAt: sesi.gradedAt },
+							data: {
+								endsAt: BigInt(endsAt), tambahanMenit: { increment: waktu.menit },
+								...(dibukaLagi && {
+									status: "sedang", selesaiAt: null, skorTotal: null, maxSkor: null,
+									jawaban: stringifyJson(parseJson<SesiUjian["jawaban"]>(sesi.jawaban, []).map(
+										({ soalId, jawabanIds, jawabanEssay, ragu }) => ({ soalId, jawabanIds, jawabanEssay, ragu }),
+									)),
+								}),
+							},
 						});
 						if (updated.count !== 1) throw new WaktuError("Sesi peserta baru saja berubah. Muat ulang lalu coba lagi.");
-						perubahan.push({ id, nama: namaLengkap, lama: { selesai: iso(sesi.endsAt) }, baru: { selesai: iso(endsAt) } });
+						perubahan.push({ id, nama: namaLengkap, lama: { selesai: iso(sesi.endsAt) }, baru: { selesai: iso(endsAt) }, dibukaLagi: dibukaLagi || undefined });
 						continue;
 					}
 					if (sesi) {

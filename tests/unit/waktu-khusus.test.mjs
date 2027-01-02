@@ -241,7 +241,154 @@ scenario("after the personal limit and grace, the server closes the session itse
   assert.deepEqual([result.ok, result.closed], [false, true]);
   const row = await t.row("a");
   assert.deepEqual([row.status, row.skorTotal, row.selesaiAt], ["selesai", 20, row.endsAt]);
-  ditolak(await t.menit(["a"], 10), /sudah mengumpulkan/);
+});
+
+const isi = (soalId, pilihan) => ({ soalId, jawabanIds: pilihan ? [`${soalId}-${pilihan}`] : [], jawabanEssay: "", ragu: false });
+const tersimpan = async (t, id = "a") =>
+  Object.fromEntries(JSON.parse((await t.row(id)).jawaban).map((j) => [j.soalId, j.jawabanIds[0] ?? ""]));
+/** One open screen: sends only what it changed, with the versions it knows. */
+const layar = (t, id, peserta = "a") => {
+  let urutan = 0;
+  return async (action, perubahan, extra = {}) => t.as(peserta, t.sesi.saveParticipantSesiServer, {
+    sesiId: (await t.row(peserta)).id, action, layar: { id, urutan: ++urutan },
+    jawaban: perubahan.map(([soalId, pilihan, ...dasar]) => ({ ...isi(soalId, pilihan), dasar: dasar.map((d) => isi(soalId, d)) })), ...extra,
+  });
+};
+
+scenario("a screen only changes the questions answered on it, also when time runs out", async (t) => {
+  berhasil(await t.mulai("a"));
+  const [lama, baru] = [layar(t, "lama"), layar(t, "baru")];
+  berhasil(await baru("save", [["s1", "x", ""]]));
+  const balasan = await lama("save", [["s2", "x", ""]]);
+  berhasil(balasan);
+  assert.deepEqual(await tersimpan(t), { s1: "s1-x", s2: "s2-x" });
+  assert.equal(balasan.tersimpan.find((j) => j.soalId === "s1").jawabanIds[0], "s1-x", "the older screen learns the other answer");
+
+  berhasil(await baru("save", [["s2", "", "x"]]));
+  assert.deepEqual(await tersimpan(t), { s1: "s1-x", s2: "" }, "an answer can still be cleared");
+  berhasil(await baru("save", [["s2", "x", ""]]));
+
+  await t.prisma.sesiUjian.updateMany({ data: { endsAt: BigInt(Date.now() - 1_000) } });
+  berhasil(await lama("submit", [], { timeUp: true }));
+  const row = await t.row("a");
+  assert.deepEqual([row.status, row.skorTotal], ["selesai", 20]);
+});
+
+scenario("two screens that answer at the same moment both keep their answer", async (t) => {
+  berhasil(await t.mulai("a"));
+  const hasil = await Promise.all([layar(t, "l1")("save", [["s1", "x", ""]]), layar(t, "l2")("save", [["s2", "x", ""]])]);
+  hasil.forEach(berhasil);
+  assert.deepEqual(await tersimpan(t), { s1: "s1-x", s2: "s2-x" });
+});
+
+scenario("a question changed on another screen is never overwritten unseen, and blocks the submit until resolved", async (t) => {
+  berhasil(await t.mulai("a"));
+  berhasil(await layar(t, "l1")("save", [["s1", "x", ""]]));
+  const l2 = layar(t, "l2");
+  const hasil = await l2("submit", [["s1", "y", ""], ["s2", "x", ""]]);
+  assert.deepEqual([hasil.ok, hasil.bentrok], [false, true]);
+  assert.equal((await t.row("a")).status, "sedang");
+  assert.deepEqual(await tersimpan(t), { s1: "s1-x", s2: "s2-x" }, "the undisputed answer is kept already");
+  berhasil(await l2("submit", [["s1", "y", "", "x"]]));
+  assert.deepEqual([(await t.row("a")).status, await tersimpan(t)], ["selesai", { s1: "s1-y", s2: "s2-x" }]);
+});
+
+scenario("an older save that arrives late never replaces a newer one from the same screen", async (t) => {
+  berhasil(await t.mulai("a"));
+  const sesiId = (await t.row("a")).id;
+  const kirim = (urutan, pilihan, ...dasar) => t.as("a", t.sesi.saveParticipantSesiServer, {
+    sesiId, action: "save", layar: { id: "l1", urutan }, jawaban: [{ ...isi("s1", pilihan), dasar: dasar.map((d) => isi("s1", d)) }],
+  });
+  // Answered, then cleared again while the first request was stuck: the stored value looks untouched.
+  berhasil(await kirim(2, "", "", "x"));
+  assert.equal((await kirim(1, "x", "")).ok, false);
+  assert.equal((await tersimpan(t)).s1, "");
+});
+
+scenario("a page opened before the update keeps working and cannot blank answers when time runs out", async (t) => {
+  berhasil(await t.mulai("a"));
+  berhasil(await t.kirim("a", "save", "x"));
+  berhasil(await t.kirim("a", "save", ""));
+  assert.deepEqual(await tersimpan(t), { s1: "", s2: "" });
+  berhasil(await t.kirim("a", "save", "x"));
+  await t.prisma.sesiUjian.updateMany({ data: { endsAt: BigInt(Date.now() - 1_000) } });
+  berhasil(await t.kirim("a", "submit", "", { timeUp: true }));
+  assert.equal((await t.row("a")).skorTotal, 20);
+});
+
+scenario("extra minutes reopen a session that the deadline closed, with its answers", async (t) => {
+  for (const id of ["a", "b"]) berhasil(await t.mulai(id));
+  berhasil(await layar(t, "l1")("save", [["s1", "x", ""]]));
+  const lampau = Date.now() - 20 * MENIT;
+  await t.jadwal(lampau - HOUR, lampau);
+  await t.prisma.sesiUjian.updateMany({ data: { endsAt: BigInt(lampau) } });
+  await t.sesi.sweepExpiredSesiServer();
+  const tutup = await t.row("a");
+  assert.deepEqual([tutup.status, tutup.skorTotal, tutup.selesaiAt], ["selesai", 10, tutup.endsAt]);
+
+  const panjang = await t.perpanjang(Date.now() + HOUR, { konfirmasiHasilTerbuka: true });
+  assert.deepEqual([panjang.ok, panjang.tertutup], [true, 2], "the extension says who stays closed");
+  assert.equal((await t.row("a")).status, "selesai");
+  await t.jadwal(lampau - HOUR, lampau);
+
+  assert.equal((await t.menit(["a"], 10)).hasilTerbuka, true, "the open results are confirmed first");
+  berhasil(await t.menit(["a"], 10, { konfirmasiHasilTerbuka: true }));
+  const buka = await t.row("a");
+  assert.deepEqual([buka.status, buka.selesaiAt, buka.skorTotal, buka.maxSkor, buka.tambahanMenit], ["sedang", null, null, null, 10]);
+  dekat(buka.endsAt, Date.now() + 10 * MENIT, "the full minutes count from now");
+  assert.ok(JSON.parse(buka.jawaban).every((j) => !("skor" in j)));
+  assert.equal(JSON.parse((await t.log("ujian.waktuKhusus")).at(-1).details).peserta[0].dibukaLagi, true);
+  assert.equal((await t.row("b")).status, "selesai", "nobody else is reopened");
+
+  berhasil(await layar(t, "l1b")("submit", [["s2", "x", ""]]));
+  assert.equal((await t.row("a")).skorTotal, 20);
+  ditolak(await t.menit(["a"], 10, { konfirmasiHasilTerbuka: true }), /sudah mengumpulkan/);
+});
+
+scenario("sessions closed by the participant, staff or a grader are not reopened", async (t) => {
+  const ya = { konfirmasiHasilTerbuka: true };
+  berhasil(await t.mulai("a"));
+  berhasil(await t.mulai("b"));
+  const b = await t.row("b");
+  berhasil(await t.kirim("a", "submit", "x"));
+  berhasil(await t.as("pengelola", t.sesi.actionLiveSesiServer, { sesiId: b.id, action: "forceSubmit" }));
+  for (const id of ["a", "b"]) ditolak(await t.menit([id], 10, ya), /sudah mengumpulkan/);
+
+  await t.prisma.sesiUjian.update({ where: { id: b.id }, data: { selesaiAt: b.endsAt, gradedAt: 1n } });
+  ditolak(await t.menit(["b"], 10, ya), /sudah mengumpulkan/);
+});
+
+scenario("time added while a participant is starting also counts for that participant", async (t) => {
+  const akhir = Date.now() + 10 * MENIT;
+  await t.jadwal(Date.now() - HOUR, akhir);
+  let tambah = async () => {
+    tambah = undefined;
+    berhasil(await t.perpanjang(akhir + 15 * MENIT));
+  };
+  const prisma = new Proxy(t.prisma, {
+    get: (target, key) => key !== "soal" ? target[key] : new Proxy(target.soal, {
+      get: (model, method) => method !== "findMany" ? model[method] : async (args) => {
+        const rows = await model.findMany(args);
+        await tambah?.();
+        return rows;
+      },
+    }),
+  });
+  const sesi = t.server("sesi/functions", { "../db/prisma": { prisma } });
+  berhasil(await t.as("a", sesi.createSesiServer, { ujianId: "u1" }));
+  assert.equal(Number((await t.row("a")).endsAt), akhir + 15 * MENIT);
+});
+
+scenario("a deleted session is reported as deleted, not as an expired login", async (t) => {
+  berhasil(await t.mulai("a"));
+  const { id: sesiId } = await t.row("a");
+  berhasil(await t.as("pengelola", t.sesi.mutateSesiServer, { action: "remove", payload: { id: sesiId } }));
+  const layarnya = { id: "l1", urutan: 1 };
+  for (const hasil of [
+    await t.as("a", t.sesi.getParticipantSesiStateServer, { sesiId }),
+    await t.as("a", t.sesi.saveParticipantSesiServer, { sesiId, action: "save", layar: layarnya, jawaban: [] }),
+    await t.as("a", t.sesi.reportExamViolation, { sesiId }),
+  ]) assert.deepEqual([hasil.ok, hasil.dihapus], [false, true]);
 });
 
 scenario("a make-up participant starts after the general end, everyone else is refused", async (t) => {

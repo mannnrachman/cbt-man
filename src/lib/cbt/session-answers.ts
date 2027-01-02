@@ -1,4 +1,5 @@
 import type { JawabanSesi, SesiUjian, Soal, Ujian } from "./types";
+import { sameAnswer } from "./answer-backup.ts";
 import { canRevealResult } from "./state-machines.ts";
 
 type ParticipantAnswer = Pick<JawabanSesi, "soalId" | "jawabanIds" | "jawabanEssay" | "ragu">;
@@ -29,6 +30,37 @@ export function participantSessionQuestions(
           };
     });
   });
+}
+
+/**
+ * Menggabungkan kiriman satu layar ke jawaban yang tersimpan, supaya layar lain yang lebih lama terbuka tidak
+ * menghapus jawaban yang tidak disentuhnya. `dasar` adalah versi yang dikenal layar itu; bila yang tersimpan
+ * bukan salah satunya, soal itu dibiarkan dan dilaporkan sebagai `bentrok`.
+ */
+export function mergeParticipantAnswers(
+  soalIds: string[],
+  stored: ParticipantAnswer[],
+  incoming: (ParticipantAnswer & { dasar?: ParticipantAnswer[] })[],
+  /** Halaman yang dibuka sebelum pembaruan mengirim semua jawaban tanpa `dasar`. */
+  full?: { timeUp: boolean },
+): { jawaban: ParticipantAnswer[]; bentrok: boolean } | null {
+  const incomingById = new Map(incoming.map((item) => [item.soalId, item]));
+  if (incomingById.size !== incoming.length || incoming.some((item) => !soalIds.includes(item.soalId))) return null;
+  if (full && incoming.length !== soalIds.length) return null;
+
+  const storedById = new Map(stored.map((item) => [item.soalId, item]));
+  let bentrok = false;
+  const jawaban = soalIds.map((soalId) => {
+    const lama = storedById.get(soalId) ?? { soalId, jawabanIds: [], jawabanEssay: "", ragu: false };
+    const kiriman = incomingById.get(soalId);
+    if (!kiriman || sameAnswer(kiriman, lama)) return lama;
+    const { dasar = [], ...baru } = kiriman;
+    if (full) return full.timeUp && baru.jawabanIds.length === 0 && baru.jawabanEssay === "" ? lama : baru;
+    if (dasar.some((versi) => sameAnswer(versi, lama))) return baru;
+    bentrok = true;
+    return lama;
+  });
+  return { jawaban, bentrok };
 }
 
 export function validateParticipantAnswers(

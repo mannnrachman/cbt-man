@@ -74,7 +74,7 @@ test("participant route never writes through the generic session repository", ()
   );
 
   assert.doesNotMatch(route, /sesiRepo\.(upsert|flush)/);
-  assert.match(route, /saveParticipantSession\(sesiRef\.current, true, timeUp\)/);
+  assert.match(route, /saveParticipantSession\(pending, perubahan, true, timeUp\)/);
   assert.doesNotMatch(route, /\bconfirm\(/);
   assert.match(route, /<Dialog open=\{showSubmitDialog\}/);
   assert.match(route, /Ya, kumpulkan/);

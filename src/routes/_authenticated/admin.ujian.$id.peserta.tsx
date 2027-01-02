@@ -3,6 +3,7 @@ import { ujianRepo, usersRepo, unitAkademikRepo, penawaranRepo, sesiRepo, delete
 import { statusNilai } from "@/lib/cbt/scoring";
 import { pesertaUjian } from "@/lib/cbt/exam-audience";
 import { labelWaktuKhusus } from "@/lib/cbt/time";
+import { isClosedByDeadline } from "@/lib/cbt/state-machines";
 import { isExamManagerRole } from "@/lib/cbt/roles";
 import { useAuthStore } from "@/lib/cbt/auth-store";
 import { CardContent } from "@/components/ui/card";
@@ -52,7 +53,13 @@ function PesertaUjian() {
 
   const sesiPeserta = new Map(sesis.map((s) => [s.pesertaId, s]));
   const bolehWaktu = ujian.status === "published" && !!role && (role === "super_admin" || isExamManagerRole(role));
-  const dapatDipilih = peserta.filter((p) => sesiPeserta.get(p.id)?.status !== "selesai");
+  const ditutupOtomatis = (pesertaId: string) => {
+    const sesi = sesiPeserta.get(pesertaId);
+    return !!sesi && isClosedByDeadline(sesi);
+  };
+  const bolehDipilih = (pesertaId: string) => sesiPeserta.get(pesertaId)?.status !== "selesai" || ditutupOtomatis(pesertaId);
+  const dapatDipilih = peserta.filter((p) => bolehDipilih(p.id));
+  const tertutup = peserta.filter((p) => ditutupOtomatis(p.id));
   // Pilihan yang tersembunyi oleh filter tidak ikut diproses.
   const terpilih = dapatDipilih.filter((p) => dipilih.has(p.id));
 
@@ -182,9 +189,16 @@ function PesertaUjian() {
               <p className="text-label text-muted-foreground" role="status">
                 {terpilih.length > 0 ? `${terpilih.length} peserta dipilih` : "Pilih peserta untuk menambah waktu atau memberi jam susulan."}
               </p>
-              <Button size="sm" variant="outline" disabled={terpilih.length === 0} onClick={() => setWaktuOpen(true)}>
-                <CalendarClock className="mr-1.5 h-4 w-4" /> Beri Waktu Khusus
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                {tertutup.length > 0 && (
+                  <Button size="sm" variant="outline" onClick={() => setDipilih(new Set(tertutup.map((p) => p.id)))}>
+                    Pilih yang ditutup otomatis ({tertutup.length})
+                  </Button>
+                )}
+                <Button size="sm" variant="outline" disabled={terpilih.length === 0} onClick={() => setWaktuOpen(true)}>
+                  <CalendarClock className="mr-1.5 h-4 w-4" /> Beri Waktu Khusus
+                </Button>
+              </div>
             </div>
           )}
           <div className="overflow-x-auto">
@@ -219,8 +233,8 @@ function PesertaUjian() {
                       <td className="p-4">
                         <Checkbox
                           aria-label={`Pilih ${p.namaLengkap}`}
-                          disabled={session?.status === "selesai"}
-                          checked={dipilih.has(p.id) && session?.status !== "selesai"}
+                          disabled={!bolehDipilih(p.id)}
+                          checked={dipilih.has(p.id) && bolehDipilih(p.id)}
                           onCheckedChange={(checked) => pilih([p.id], checked === true)}
                         />
                       </td>
@@ -245,6 +259,7 @@ function PesertaUjian() {
                           <CheckCircle2 className="h-3 w-3" /> Selesai {esaiBelumDinilai(session) > 0 ? `· ${statusNilai(esaiBelumDinilai(session))}` : typeof session.skorTotal === "number" ? `· Skor: ${session.skorTotal}` : ""}
                         </span>
                       )}
+                      {ditutupOtomatis(p.id) && <p className="mt-1 text-label text-muted-foreground">Ditutup otomatis karena waktu habis</p>}
                     </td>
                     <td className="p-4 text-label tabular-nums">
                       {labelWaktuKhusus(session, waktuKhususPeserta(id, p.id)) ?? "-"}
@@ -284,7 +299,7 @@ function PesertaUjian() {
         open={waktuOpen}
         ujian={ujian}
         peserta={terpilih.map((p) => ({
-          id: p.id, nama: p.namaLengkap, sedang: sesiPeserta.get(p.id)?.status === "sedang",
+          id: p.id, nama: p.namaLengkap, sedang: sesiPeserta.get(p.id)?.status === "sedang" || ditutupOtomatis(p.id),
         }))}
         onBatal={() => setWaktuOpen(false)}
         onSelesai={() => {
