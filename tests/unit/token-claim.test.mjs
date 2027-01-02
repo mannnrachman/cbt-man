@@ -28,6 +28,7 @@
 
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
+import { examRuntime } from "../helpers/exam-runtime.mjs";
 
 function tokenRow(kode, dipakaiOleh = null) {
   return { ujianId: "uj_1", kode, dipakaiOleh, dipakaiAt: null };
@@ -158,4 +159,19 @@ test("interleaved atomic claim (NEW path): exactly one wins", async () => {
   const winners = results.filter((r) => r.ok).length;
   assert.equal(winners, 1, "atomic conditional claim must yield exactly one winner");
   assert.equal(rows.filter((r) => r.dipakaiOleh != null).length, 1);
+});
+
+test("a claimed shared token does not tell who used it before", async () => {
+  const t = await examRuntime();
+  try {
+    await t.addUjian("u1", { tokenAktif: true });
+    await t.prisma.tokenUjian.create({ data: { id: "tk", ujianId: "u1", kode: "RUANG" } });
+    const { claimExamToken } = t.server("ujian/functions");
+    for (const id of ["a", "b"]) {
+      const { ok, token } = await t.as(id, claimExamToken, { ujianId: "u1", kode: "RUANG" });
+      assert.deepEqual([ok, token.kode, token.dipakaiOleh, token.dipakaiAt], [true, "RUANG", undefined, undefined]);
+    }
+    // Pengelola tetap melihat pemakai pertamanya.
+    assert.equal((await t.prisma.tokenUjian.findUnique({ where: { id: "tk" } })).dipakaiOleh, "a");
+  } finally { await t.close(); }
 });

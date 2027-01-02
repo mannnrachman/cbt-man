@@ -13,7 +13,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Download, Target, PercentSquare, AlertCircle } from "lucide-react";
-import { analisisButir, barisButir, labelKesukaran, labelDiskriminasi, teksPersen } from "@/lib/cbt/analisis";
+import { analisisButir, barisButir, catatanPembeda, labelKesukaran, labelDiskriminasi, teksPersen } from "@/lib/cbt/analisis";
 import { muatSesiAnalisis, useDetail } from "@/lib/cbt/detail";
 import { MuatData } from "@/components/cbt/MuatData";
 import { exportSheet, stripHtml } from "@/lib/cbt/excel";
@@ -45,11 +45,14 @@ function AnalisisPage() {
     const mk = selectedUjian?.mataKuliahId ? mataKuliahRepo.byId(selectedUjian.mataKuliahId) : null;
     const smt = selectedUjian?.semesterId ? semesterRepo.byId(selectedUjian.semesterId) : null;
 
+    const catatan = catatanPembeda(sesis);
+
     const aoaStatistik: (string | number)[][] = [
       ["Laporan Analisis Butir Soal"],
       ["Ujian", selectedUjian?.nama ?? "-"],
       ["Mata Kuliah", mk?.nama ?? "-"],
       ["Semester", smt?.nama ?? "-"],
+      ...(catatan ? [["Catatan", catatan]] : []),
       [],
       [
         "No",
@@ -146,7 +149,8 @@ function AnalisisPage() {
         </CardContent>
       </Card>
 
-      <MuatData query={query}>{({ stats }) => <div className="space-y-4">
+      <MuatData query={query}>{({ sesis, stats }) => <div className="space-y-4">
+        {catatanPembeda(sesis) && <p role="status" className="text-sm font-medium text-warn">{catatanPembeda(sesis)}</p>}
         {stats.map((s, i) => {
           const soal = s.soal;
           return (

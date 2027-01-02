@@ -318,6 +318,7 @@ function ImportPage() {
             <li><strong>Kunci Jawaban</strong>: Isikan huruf opsi (<code>A</code>, <code>B</code>, dll.) atau teks jawaban (misal <code>Benar</code>). Untuk <em>Multi Jawaban</em> isikan terpisah koma (contoh: <code>A, C</code>). Kosongkan untuk soal <em>Essay</em>.</li>
             <li><strong>Tingkat Kesulitan</strong>: <code>1</code> (Mudah), <code>2</code> (Sedang), <code>3</code> (Sulit).</li>
             <li><strong>Pembahasan</strong> (Opsional): Teks pembahasan atau penjelasan solusi soal.</li>
+            <li>Tag HTML yang berpasangan seperti <code>{"<b>teks</b>"}</code> dibaca sebagai format. Untuk menampilkan tagnya sendiri, ketik <code>&amp;lt;b&amp;gt;</code>.</li>
           </ul>
         </div>
 

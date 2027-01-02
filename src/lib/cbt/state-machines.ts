@@ -31,7 +31,8 @@ import { getExamAvailabilityStatus, type ExamAvailability } from "./availability
 // ---------------- 1. Session lifecycle ----------------
 // belum → sedang (createSesi) → selesai (submit / forceSubmit / timeout /
 // violation lock). "selesai" is terminal: it only maps to itself (idempotent
-// re-grade by an operator). "kedaluwarsa" is declared in the Prisma enum but
+// re-grade by an operator), except that staff may reopen a session the deadline
+// closed by giving extra minutes (see isClosedByDeadline). "kedaluwarsa" is declared in the Prisma enum but
 // never assigned today; it is reserved and treated as terminal.
 
 export const SESSION_STATES = ["belum", "sedang", "selesai", "kedaluwarsa"] as const satisfies readonly StatusSesi[];
@@ -58,6 +59,14 @@ export function isSessionFinished(status: StatusSesi): boolean {
 
 export function isSessionTerminal(status: StatusSesi): boolean {
 	return status === "selesai" || status === "kedaluwarsa";
+}
+
+/**
+ * Closed by the server because the time ran out, not by the participant, staff or the violation lock, and not
+ * graded by hand since. Only that closing records exactly `endsAt`; every other one avoids that value.
+ */
+export function isClosedByDeadline(sesi: Pick<SesiUjian, "status" | "selesaiAt" | "endsAt" | "gradedAt">): boolean {
+	return isSessionFinished(sesi.status) && sesi.endsAt !== undefined && sesi.selesaiAt === sesi.endsAt && sesi.gradedAt === undefined;
 }
 
 /** `endsAt` is the participant's own limit; it may lie beyond the exam schedule. */
@@ -214,11 +223,12 @@ export function canRevealResult(
 }
 
 // ---------------- 7. Exam screen phase (kerjakan route) ----------------
-// Single definition of the render order: locked → no-user → no-exam →
+// Single definition of the render order: locked → removed → no-user → no-exam →
 // loading → no-session → no-question → running.
 
 export const EXAM_SCREEN_PHASES = [
 	"locked",
+	"removed",
 	"no-user",
 	"no-exam",
 	"loading",
@@ -230,6 +240,8 @@ export type ExamScreenPhase = (typeof EXAM_SCREEN_PHASES)[number];
 
 export function examScreenPhase(input: {
 	examLocked: boolean;
+	/** Staff deleted this session. */
+	removed?: boolean;
 	user: unknown;
 	ujian: unknown;
 	sesiDicari: boolean;
@@ -237,6 +249,7 @@ export function examScreenPhase(input: {
 	soalReady: boolean;
 }): ExamScreenPhase {
 	if (input.examLocked) return "locked";
+	if (input.removed) return "removed";
 	if (!input.user) return "no-user";
 	if (!input.ujian) return "no-exam";
 	if (!input.sesiDicari) return "loading";

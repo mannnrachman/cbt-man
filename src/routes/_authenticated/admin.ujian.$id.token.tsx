@@ -100,7 +100,7 @@ function TokenPage() {
         tokenRepo.upsert(tok);
       }
       await tokenRepo.flush();
-      toast.success(`${result.tokens.length} token berhasil disimpan`);
+      toast.success(`${result.tokens.length} token berhasil disimpan${result.jumlahUjian > 1 ? ` untuk ${result.jumlahUjian} ujian` : ""}`);
       setCustomKode("");
     } catch (err) {
       toast.error(`Token belum dibuat. ${pesanGagal(err)}`);
@@ -270,7 +270,7 @@ function TokenPage() {
                       onCheckedChange={(c) => setApplyToAll(c === true)}
                     />
                     <Label htmlFor="applyAll" className="text-label font-medium cursor-pointer">
-                      Terapkan token ke semua ujian
+                      Terapkan token ke semua ujian yang belum berakhir
                     </Label>
                   </div>
                 </div>

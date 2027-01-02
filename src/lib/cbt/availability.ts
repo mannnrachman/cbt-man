@@ -55,6 +55,16 @@ export function getExamAvailabilityStatus(
   return "active";
 }
 
+/** Ujian terbit yang sedang berlangsung dan yang akan datang; paket draft belum dapat diikuti siapa pun. */
+export function jadwalTerbit<T extends Pick<Ujian, "status" | "beginAt" | "endAt">>(ujians: T[], now: number) {
+  const terbit = ujians.filter((u): u is T & { beginAt: number } => u.status === "published" && typeof u.beginAt === "number");
+  return {
+    berlangsung: terbit.filter((u): u is T & { beginAt: number; endAt: number } =>
+      typeof u.endAt === "number" && now >= u.beginAt && now <= u.endAt),
+    mendatang: terbit.filter((u) => now < u.beginAt).sort((a, b) => a.beginAt - b.beginAt),
+  };
+}
+
 export function getExamAvailabilityMessage(
   status: ExamAvailability,
   ujian: Pick<Ujian, "beginAt" | "endAt">,

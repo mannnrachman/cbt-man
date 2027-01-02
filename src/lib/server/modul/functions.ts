@@ -22,6 +22,7 @@ import { getKeyError } from "@/lib/cbt/scoring";
 import { DataError, pesanGalat } from "../db/galat";
 import { requireAuditLog, writeAuditLog } from "../db/audit";
 import { parseJson, toNumber } from "../db/json";
+import { pastikanFileBolehDipakai } from "../files/functions";
 import {
 	modulColumns,
 	modulWriteSchema,
@@ -255,9 +256,11 @@ export const mutateSoalServer = createServerFn({ method: "POST" })
 					if (!(await operatorCanTouchSoal(caller, id))) return { ok: false as const, error: "Forbidden" };
 				} else {
 					const item = payload as Soal;
-					const existing = await prisma.soal.findUnique({ where: { id: item.id }, select: { topikId: true } });
+					const existing = await prisma.soal.findUnique({ where: { id: item.id }, include: { jawaban: true } });
 					if (!(await operatorCanTouchTopikId(caller, item.topikId))) return { ok: false as const, error: "Forbidden" };
 					if (existing && !(await operatorCanTouchTopikId(caller, existing.topikId))) return { ok: false as const, error: "Forbidden" };
+					const { data: kolom, jawaban } = soalColumns(item);
+					await pastikanFileBolehDipakai(caller, [{ ...kolom, jawaban }], existing ? [existing] : []);
 				}
 			} else if (caller.role !== "super_admin") {
 				return { ok: false as const, error: "Forbidden" };
@@ -370,6 +373,7 @@ export const importSoalServer = createServerFn({ method: "POST" })
 				baris.push(soalColumns(item));
 				if (baris.length % 25 === 0) await new Promise((resolve) => setTimeout(resolve, 0));
 			}
+			await pastikanFileBolehDipakai(caller, baris.map(({ data: kolom, jawaban }) => ({ ...kolom, jawaban })));
 			const lama = await prisma.soal.findMany({ where: { topikId: { in: topikIds } }, include: { jawaban: true } });
 			const isi = new Set(lama.map((row) => kunciIsi(row as unknown as Soal)));
 			// Topik di dalam satu bank boleh memuat soal yang sama.

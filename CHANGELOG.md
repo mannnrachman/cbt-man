@@ -49,6 +49,14 @@ Format ini mengikuti prinsip [Keep a Changelog](https://keepachangelog.com/id/1.
 - Bila server mati di tengah pemulihan backup atau reset, file unggahan disesuaikan kembali dengan databasenya saat server dimulai. File yang asalnya tidak pasti tidak pernah dihapus.
 - Jam tidak lagi berpindah ke zona bawaan saat satu permintaan gagal, misalnya di layar pantau ujian.
 - Staf yang semua menunya dimatikan kini melihat keterangan dan tombol keluar, bukan halaman yang terus memuat.
+- Hak akses topik untuk staf yang dibatasi mata kuliah kini hanya menambah atau mengurangi topik yang dipilih, dan halaman Hak Akses Role menampilkan akses yang sebenarnya.
+- "Terapkan token ke semua ujian" kini juga berlaku untuk kode acak, melewati ujian yang sudah berakhir, dan menyebut jumlah ujian yang menerima token.
+- Setiap layar ujian hanya menyimpan soal yang diubah di layar itu, jadi tab lama atau kiriman yang terlambat tidak lagi menghapus jawaban lain.
+- Tambahan menit kini dapat membuka lagi sesi yang ditutup otomatis karena waktu habis, misalnya setelah listrik padam. Jawaban yang belum sempat terkirim tetap disimpan di komputer peserta dan dikirim setelah dibuka, dan layar peserta kembali ke soal dengan sendirinya. Waktu yang sudah habis ditambah mulai saat itu.
+- Perpanjang Jadwal menyebutkan berapa peserta yang sudah ditutup otomatis dan tetap tertutup.
+- Waktu yang ditambah tepat saat peserta menekan mulai kini ikut berlaku untuk peserta itu.
+- Peserta yang pengerjaannya dihapus pengawas mendapat penjelasan dan tautan ke daftar ujian.
+- Memuat ulang halaman ujian tidak lagi dapat tercatat sebagai meninggalkan halaman.
 - **Perlu dicek:** menu yang dimatikan untuk suatu role kini juga menutup fungsinya di server. Token memerlukan menu Paket Ujian, pantauan ujian memerlukan menu Peserta atau Paket Ujian, dan menghapus hasil memerlukan menu Paket Ujian atau Hasil.
 - Kode token tidak lagi terkirim ke Evaluator atau role tanpa menu Paket Ujian.
 - Login hanya memberi tahu bahwa akun nonaktif bila passwordnya benar.
@@ -61,6 +69,11 @@ Format ini mengikuti prinsip [Keep a Changelog](https://keepachangelog.com/id/1.
 - **Perlu dicek:** sakelar menu Hasil dan Laporan kini benar-benar membuka dan menutup halaman analitik, juga di server. Role yang sakelarnya mati akan kehilangan halaman itu. Tautan Hasil Ujian, Rekap Nilai, Analisis Butir Soal, dan Import Word ditambahkan.
 - Panjang esai, isi soal, jenis dan total unggahan, serta ukuran permintaan dibatasi di server. Sisa penyimpanan tampil di File Manager dan peringatan muncul sebelum penuh. Batas totalnya `UPLOAD_MAX_TOTAL_MB`.
 - Galat internal tidak lagi tampil ke pengguna; yang muncul pesan umum dengan kode rujukan untuk log server.
+- Jawaban esai pada Lembar Koreksi tampil utuh sebagai teks beserta baris barunya; sebelumnya bagian setelah tanda `<` dapat hilang dari layar. Jawaban yang tersimpan tidak pernah berubah.
+- Impor soal Word dan Excel mempertahankan tanda `<` seperti pada `x<y`. Word juga membaca pangkat dan indeks, menampilkan tag seperti `<b>` apa adanya, dan tidak lagi menyimpan judul atau petunjuk di awal dokumen sebagai soal esai. Tanggal pendek Excel dibaca dengan urutan hari/bulan/tahun. Pratinjau menampilkan soal, pilihan, dan pembahasan persis seperti yang akan disimpan. Soal yang diimpor sebelumnya perlu diperiksa bila memuat tanda `<` atau pangkat.
+- Rumus yang memuat `<`, `>`, atau pemisah kolom matriks `&` kini tampil sebagai rumus, bukan sebagai galat.
+- Daya pembeda hanya dihitung dari peserta yang esainya sudah selesai dinilai dan memerlukan sedikitnya enam peserta. Halaman dan ekspor menyebut jumlah peserta yang belum ikut.
+- Dashboard hanya menghitung ujian yang sudah terbit sebagai berlangsung atau mendatang. Draft tetap ada di Paket Ujian.
 - Impor soal Excel, Word, dan JSON tersimpan seluruhnya atau tidak sama sekali, menampilkan setiap masalah beserta nomornya, dan tidak menggandakan soal saat diulang. Impor Word kembali membaca pilihan dan kunci jawaban.
 - Modul, topik, dan ujian baru langsung tampil dan dapat dipakai tanpa memuat ulang halaman. Admin Jurusan dengan beberapa mata kuliah memilih mata kuliahnya saat membuat ujian.
 - Panel staf tetap terbuka normal pada ribuan sesi ujian; salinan soal dan jawaban hanya diambil saat halaman membutuhkannya.
@@ -124,6 +137,9 @@ Format ini mengikuti prinsip [Keep a Changelog](https://keepachangelog.com/id/1.
 - Staf hanya menerima token, sesi, dan peserta dari ujian yang seluruhnya dalam cakupannya, dan satu topik tambahan tidak lagi cukup untuk menghapus modulnya. Evaluator tidak dapat menghentikan ujian yang sedang berjalan.
 - Gunakan override `effect@3.22.1` untuk `@prisma/config@7.10.1` (celah ReDoS) dan `mysql2@3.27.0` (celah SQL injection). Keduanya paket bawaan CLI Prisma; aplikasi ini tidak memakai MySQL.
 - Penyiapan demo wajib memakai `NODE_ENV=development`, URL SQLite lokal absolut, dan konfirmasi path database sebenarnya sebelum Prisma diinisialisasi.
+- File bank soal dan petunjuk ujian kini mengikuti cakupan mata kuliah secara konsisten, termasuk saat menyimpan dan mengimpor soal serta untuk salinan soal pada ujian. File yang Anda unggah sendiri dan isi lama tetap dapat dipakai.
+- Mengganti password mengakhiri login lama akun itu. Peserta yang sedang ujian cukup masuk lagi dan melanjutkan dengan jawaban yang sudah tersimpan.
+- Peserta tidak lagi menerima data pemakai sebelumnya saat memasukkan token bersama.
 
 ### Deprecated
 

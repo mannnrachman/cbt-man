@@ -25,6 +25,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { test } from "node:test";
 import { randomBytes } from "node:crypto";
+import { examRuntime, HOUR } from "../helpers/exam-runtime.mjs";
 
 const TOKEN_CHARSET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // 31 chars, no 0/O/1/I/L
 const DEFAULT_TOKEN_LENGTH = 6;
@@ -228,4 +229,45 @@ test("custom master token codes are trimmed and uppercased", () => {
   const input = "  cbt-utama-2026  ";
   const processed = input.trim().toUpperCase();
   assert.equal(processed, "CBT-UTAMA-2026");
+});
+
+test("one set of codes reaches every exam that can still be taken, or none", async () => {
+  const t = await examRuntime();
+  const { prisma } = t;
+  const server = t.server("ujian/functions");
+  const buat = (data, oleh = "pengelola") =>
+    t.as(oleh, server.generateExamTokensServer, { ujianId: "u1", applyToAll: true, ...data });
+  const punya = async (kode) =>
+    (await prisma.tokenUjian.findMany({ where: { kode }, orderBy: { ujianId: "asc" } })).map((row) => row.ujianId);
+  try {
+    const lewat = { endAt: BigInt(Date.now() - HOUR) };
+    for (const id of ["u1", "u2"]) await t.addUjian(id);
+    for (const id of ["berjalan", "selesai", "susulan"]) await t.addUjian(id, lewat);
+    await t.addUjian("asing", { mataKuliahId: "mk2", penawaranId: "o2", topicSets: "[]" });
+    await prisma.sesiUjian.create({ data: { id: "s", ujianId: "berjalan", pesertaId: "a", status: "sedang", createdAt: 1n } });
+    await prisma.waktuKhusus.create({
+      data: { id: "w", ujianId: "susulan", pesertaId: "b", beginAt: 1n, endAt: BigInt(Date.now() + HOUR) },
+    });
+    const terbuka = ["berjalan", "susulan", "u1", "u2"];
+
+    const acak = await buat({ jumlah: 3 });
+    assert.deepEqual([acak.ok, acak.jumlahUjian, acak.tokens.length], [true, 4, 3]);
+    for (const { kode, ujianId } of acak.tokens) {
+      assert.equal(ujianId, "u1");
+      assert.deepEqual(await punya(kode), terbuka);
+    }
+    assert.equal((await buat({ customKode: "ruang" })).jumlahUjian, 4);
+    assert.deepEqual(await punya("RUANG"), terbuka);
+
+    // Ujian yang halamannya dibuka selalu ikut, walaupun sudah berakhir.
+    await buat({ ujianId: "selesai", customKode: "ini" });
+    assert.deepEqual(await punya("INI"), ["berjalan", "selesai", "susulan", "u1", "u2"]);
+    await buat({ applyToAll: false, customKode: "satu" });
+    assert.deepEqual(await punya("SATU"), ["u1"]);
+
+    const sebelum = await prisma.tokenUjian.count();
+    for (let i = 0; i < 20; i++) await t.addUjian(`banyak${i}`);
+    assert.match((await buat({ jumlah: 500 })).error, /500 kode untuk 24 ujian terlalu banyak/);
+    assert.equal(await prisma.tokenUjian.count(), sebelum);
+  } finally { await t.close(); }
 });
