@@ -16,8 +16,8 @@ import type { SesiUjian } from "@/lib/cbt/types";
 import { requireAuditLog, writeAuditLog } from "../db/audit";
 import { deleteSessionsForUser } from "../db/session";
 import { stringifyJson, toNumber, parseJson } from "../db/json";
-import { getRequestIP, setResponseHeader } from "@tanstack/start-server-core";
-import { ipInRanges } from "@/lib/cbt/cidr";
+import { setResponseHeader } from "@tanstack/start-server-core";
+import { getClientIp, ipInRanges } from "@/lib/cbt/cidr";
 import { gradeAnswers } from "@/lib/cbt/scoring";
 import { validateParticipantAnswers } from "@/lib/cbt/session-answers";
 import { uid } from "@/lib/cbt/storage";
@@ -226,7 +226,7 @@ export const saveParticipantSesiServer = createServerFn({ method: "POST" })
 			}
 
 			if (sesiRow.ujian.ipRange) {
-				const ip = getRequestIP({ xForwardedFor: true }) ?? "unknown";
+				const ip = getClientIp();
 				if (!ipInRanges(ip, sesiRow.ujian.ipRange)) {
 					return {
 						ok: false as const,
@@ -593,7 +593,7 @@ export const createSesiServer = createServerFn({ method: "POST" })
 
 			// 4. Validasi IP Range
 			if (ujian.ipRange) {
-				const ip = getRequestIP({ xForwardedFor: true }) ?? "unknown";
+				const ip = getClientIp();
 				if (!ipInRanges(ip, ujian.ipRange)) {
 					return {
 						ok: false as const,

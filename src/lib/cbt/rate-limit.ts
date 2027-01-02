@@ -6,6 +6,8 @@ import { getRequestHeaders } from "@tanstack/start-server-core";
 // Max 5 attempts per 10 minutes per key (IP or username).
 
 const MAX_ATTEMPTS = 5;
+/** Satu lab sering keluar lewat satu IP; lima salah ketik tidak boleh mengunci seruangan. */
+export const MAX_LOGIN_PER_IP = 60;
 const WINDOW_MS = 10 * 60 * 1000; // 10 minutes
 const MAX_KEYS = 5000; // Cap map size to prevent memory leaks
 
@@ -56,7 +58,7 @@ function limitedResult(bucket: Bucket, now: number): {
 export function checkRateLimit(
 	identifier: string,
 	prefix: string,
-	options?: { record?: boolean },
+	options?: { record?: boolean; max?: number },
 ): {
 	ok: boolean;
 	error?: string;
@@ -66,7 +68,7 @@ export function checkRateLimit(
 	const now = Date.now();
 	const bucket = getWindow(key, now);
 
-	if (bucket.length >= MAX_ATTEMPTS) {
+	if (bucket.length >= (options?.max ?? MAX_ATTEMPTS)) {
 		return limitedResult(bucket, now);
 	}
 
@@ -76,11 +78,11 @@ export function checkRateLimit(
 	return { ok: true };
 }
 
-export function recordRateLimit(identifier: string, prefix: string): void {
+export function recordRateLimit(identifier: string, prefix: string, max = MAX_ATTEMPTS): void {
 	const key = `${prefix}:${identifier}`;
 	const now = Date.now();
 	const bucket = getWindow(key, now);
-	if (bucket.length < MAX_ATTEMPTS) {
+	if (bucket.length < max) {
 		bucket.push(now);
 	}
 }

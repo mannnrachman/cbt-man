@@ -45,6 +45,11 @@ Format ini mengikuti prinsip [Keep a Changelog](https://keepachangelog.com/id/1.
 
 ### Fixed
 
+- Semua jawaban server membawa CSP, larangan bingkai, nosniff, Referrer-Policy, dan Permissions-Policy; HSTS dapat diaktifkan dengan `ENABLE_HSTS`.
+- Aplikasi berjalan sebagai pengguna biasa dengan server Node khusus production; kepemilikan volume lama disesuaikan otomatis oleh Compose.
+- **Perlu dicek saat memperbarui:** IP peserta kini diambil dari alamat koneksi. Bila aplikasi berada di belakang proxy, isi `TRUSTED_PROXY_HOPS` (satu nginx: `1`); tanpa itu ujian dengan batas IP menolak peserta. Petunjuknya ada di README.
+- Batas percobaan login salah per IP menjadi 60 per 10 menit karena satu lab dapat memakai satu IP. Batas per akun tetap 5.
+- Menghentikan server tidak lagi tertahan koneksi yang menganggur, dan kiriman di atas 24 MB ditolak dengan pesan yang jelas.
 - Backup kini memuat tahun akademik, semester, dan audit log, serta dapat diunduh dan dipulihkan di atas 32 MiB. Backup lama tetap dapat dipulihkan. Proxy perlu mengizinkan unggahan besar ke `/api/backup`.
 - Menyimpan Pengaturan tidak lagi mengubah hak akses role; kedua perubahan dicatat di audit log.
 - Mata kuliah yang masih memiliki kelas, modul, topik, atau ujian tidak dapat dihapus, dan jumlahnya disebutkan.

@@ -1,3 +1,6 @@
+import { isIP } from "node:net";
+import { getRequestHeaders, getRequestIP } from "@tanstack/start-server-core";
+
 // CIDR utilities for IP range enforcement.
 // Supports CIDR notation (e.g., "192.168.1.0/24") and comma-separated lists.
 
@@ -52,13 +55,27 @@ export function ipInRanges(ip: string, ranges: string): boolean {
 	return false;
 }
 
-export function extractClientIP(headers: Headers): string {
-	// Check common proxy headers in order of preference
-	const forwarded = headers.get("x-forwarded-for");
-	if (forwarded) {
-		return forwarded.split(",")[0].trim();
-	}
-	const realIP = headers.get("x-real-ip");
-	if (realIP) return realIP;
-	return "unknown";
+/**
+ * Satu-satunya cara menentukan IP klien. Hanya alamat koneksi dan entri yang ditambahkan proxy
+ * tepercaya yang dapat diandalkan; entri X-Forwarded-For di sebelah kirinya dapat diisi peserta.
+ * "unknown" selalu ditolak oleh `ipInRanges`.
+ */
+export function resolveClientIp(
+	forwardedFor: string | null,
+	connectionIp: string | undefined,
+	trustedHops = process.env.TRUSTED_PROXY_HOPS?.trim() || "0",
+): string {
+	if (!/^\d+$/.test(trustedHops)) return "unknown";
+	const hops = Number(trustedHops);
+	const raw =
+		hops === 0 ? connectionIp : forwardedFor?.split(",").at(-hops)?.trim();
+	const ip = raw?.replace(/^::ffff:(?=\d+\.)/i, "") ?? "";
+	return isIP(ip) ? ip : "unknown";
+}
+
+export function getClientIp(): string {
+	return resolveClientIp(
+		getRequestHeaders().get("x-forwarded-for"),
+		getRequestIP(),
+	);
 }
