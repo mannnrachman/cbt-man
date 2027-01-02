@@ -15,7 +15,7 @@ import { uid } from "./id.server";
 export type MutationAction = "upsert" | "remove" | "bulkSet";
 export type MutationAuthResult = { ok: true } | { ok: false; error: string };
 
-export { LEMBAR_JAWABAN_KEYS, OPERATOR_SESSION_KEYS } from "@/lib/cbt/roles";
+export { HAPUS_SESI_KEYS, LEMBAR_JAWABAN_KEYS, PANTAU_KEYS } from "@/lib/cbt/roles";
 
 export async function operatorAccessKeys(role: string): Promise<Set<NavKey>> {
 	const config = await prisma.appConfig.findUnique({ where: { id: "app" } });

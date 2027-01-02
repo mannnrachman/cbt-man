@@ -30,6 +30,7 @@ export const FileBackupSchema = z.object({
   dataBase64: z.string(),
   jurusanId: z.string().optional(),
   bucketId: z.string().min(1).optional(),
+  uploadedBy: z.string().optional(),
 });
 export type FileBackup = z.infer<typeof FileBackupSchema>;
 

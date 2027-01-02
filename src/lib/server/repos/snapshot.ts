@@ -5,7 +5,7 @@ import { parseJson } from "@/lib/server/db/json";
 import { participantSessionQuestions } from "@/lib/cbt/session-answers";
 import { canRevealResult, canRevealScore } from "@/lib/cbt/state-machines";
 import { requestedUjianScopeAllowed, resolveOperatorScopes } from "@/lib/cbt/ujian-scope";
-import { isOperatorRole, OPERATOR_SESSION_KEYS } from "@/lib/cbt/roles";
+import { isExamManagerRole, isOperatorRole, OPERATOR_SESSION_KEYS } from "@/lib/cbt/roles";
 import { findReleasedExamIds } from "./result-release";
 import { hitungEsaiBelumDinilai, hitungJawabanBenar } from "@/lib/cbt/scoring";
 import type { SesiRingkas, TokenUjian } from "@/lib/cbt/types";
@@ -180,7 +180,8 @@ export async function operatorSnapshot(rows: StaffRows, caller: UserRow): Promis
 		topik,
 		soal: soal.map(mapSoalRingkas),
 		ujian: ujian.map(mapUjian),
-		token: isi.token,
+		// Kode token hanya untuk yang mengelolanya; penilai dan role tanpa menu Ujian tidak memerlukannya.
+		token: isExamManagerRole(caller.role) && config.roleAccess[caller.role]?.includes("ujian") ? isi.token : [],
 		sesi,
 		waktuKhusus: rows.waktuKhusus.filter((item) => ujianIds.includes(item.ujianId)).map(mapWaktuKhusus),
 		config,

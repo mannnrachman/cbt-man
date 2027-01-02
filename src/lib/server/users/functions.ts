@@ -2,7 +2,8 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { prisma } from "../db/prisma";
 import { deleteSessionsForUser } from "../db/session";
-import { requireCaller, requireAdminResult, seedIfNeeded } from "../db/auth";
+import { operatorCanTouchUjian, operatorHasNav, requireCaller, requireAdminResult, seedIfNeeded } from "../db/auth";
+import { resolveOperatorScopes } from "@/lib/cbt/ujian-scope";
 import { hashPassword } from "@/lib/cbt/hash";
 import { pesanGalat } from "../db/galat";
 import { stringifyJson, parseJson } from "../db/json";
@@ -316,5 +317,44 @@ export const getUsersList = createServerFn({ method: "GET" }).handler(
 			detail: u.detail ?? undefined,
 			createdAt: Number(u.createdAt)
 		}));
+	}
+);
+
+export type PesertaRingkas = Pick<PublicUser, "id" | "username" | "namaLengkap" | "aktif" | "unitId"> & { unit?: string };
+
+/** Peserta kelas dan unit pada ujian mata kuliah yang dikelola staf itu. Cakupan kosong berarti semua peserta. */
+export const getPesertaList = createServerFn({ method: "GET" }).handler(
+	async (): Promise<PesertaRingkas[]> => {
+		const caller = await requireCaller();
+		if (!caller || (caller.role !== "super_admin" && !(await operatorHasNav(caller, "peserta")))) return [];
+		const scope = resolveOperatorScopes(caller.allowedTopikIds, caller.mataKuliahIds);
+		if (caller.role !== "super_admin" && scope.status === "denied") return [];
+		const mataKuliahIds = caller.role !== "super_admin" && scope.status === "scoped" ? scope.mataKuliahIds : undefined;
+
+		const [kelas, ujian, mahasiswa, units] = await Promise.all([
+			prisma.penawaranMataKuliah.findMany({ where: { mataKuliahId: { in: mataKuliahIds ?? [] } }, select: { pesertaIds: true } }),
+			prisma.ujian.findMany({
+				where: { OR: [{ mataKuliahId: { in: mataKuliahIds ?? [] } }, { penawaran: { mataKuliahId: { in: mataKuliahIds ?? [] } } }] },
+				select: { id: true, groupIds: true },
+			}),
+			// Disaring di bawah, bukan lewat `in`: daftar id dapat melebihi batas parameter SQLite.
+			prisma.user.findMany({
+				where: { role: "mahasiswa" },
+				select: { id: true, username: true, namaLengkap: true, aktif: true, unitId: true },
+				orderBy: { namaLengkap: "asc" },
+			}),
+			prisma.unitAkademik.findMany({ select: { id: true, nama: true } }),
+		]);
+		const pesertaIds = new Set(kelas.flatMap((item) => parseJson<string[]>(item.pesertaIds, [])));
+		// Unit peserta hanya dari ujian yang memang boleh dibuka staf ini.
+		const unitIds = new Set<string>();
+		for (const item of mataKuliahIds ? ujian : []) {
+			const groupIds = parseJson<string[]>(item.groupIds, []);
+			if (groupIds.length > 0 && (await operatorCanTouchUjian(caller, item.id))) for (const id of groupIds) unitIds.add(id);
+		}
+		const namaUnit = new Map(units.map((unit) => [unit.id, unit.nama]));
+		return mahasiswa
+			.filter((item) => !mataKuliahIds || pesertaIds.has(item.id) || (!!item.unitId && unitIds.has(item.unitId)))
+			.map((item) => ({ ...item, unitId: item.unitId ?? undefined, unit: item.unitId ? namaUnit.get(item.unitId) : undefined }));
 	}
 );

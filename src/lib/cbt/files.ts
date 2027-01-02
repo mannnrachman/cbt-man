@@ -4,6 +4,7 @@ import {
   listStoredFiles,
   uploadStoredFile,
 } from "@/lib/server/files/functions";
+import { MAKS_BYTE_FILE } from "./batas";
 
 export type FileMeta = {
   id: string;
@@ -17,6 +18,9 @@ export type FileMeta = {
 };
 
 export async function putFile(file: File, jurusanId?: string, bucketId?: string): Promise<FileMeta> {
+  // Diperiksa sebelum dikirim: file yang sangat besar membuat koneksi diputus sebelum server sempat menjawab.
+  if (file.size > MAKS_BYTE_FILE) throw new Error("Ukuran file melebihi batas 10 MB");
+  if (file.size === 0) throw new Error("File kosong");
   const dataBase64 = await fileToBase64(file);
   return uploadStoredFile({
     data: {
@@ -40,7 +44,8 @@ export async function getObjectURL(id: string): Promise<string | null> {
 }
 
 export async function deleteFile(id: string): Promise<void> {
-  await deleteStoredFile({ data: { id } });
+  const hasil = await deleteStoredFile({ data: { id } });
+  if (!hasil.ok) throw new Error(hasil.error);
 }
 
 export function rewriteFileUrls(html: string, urlMap: Record<string, string>): string {

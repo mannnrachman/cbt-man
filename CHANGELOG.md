@@ -45,6 +45,11 @@ Format ini mengikuti prinsip [Keep a Changelog](https://keepachangelog.com/id/1.
 
 ### Fixed
 
+- **Perlu dicek:** menu yang dimatikan untuk suatu role kini juga menutup fungsinya di server. Token memerlukan menu Paket Ujian, pantauan ujian memerlukan menu Peserta atau Paket Ujian, dan menghapus hasil memerlukan menu Paket Ujian atau Hasil.
+- Kode token tidak lagi terkirim ke Evaluator atau role tanpa menu Paket Ujian.
+- Login hanya memberi tahu bahwa akun nonaktif bila passwordnya benar.
+- Admin Jurusan dapat melihat daftar peserta mata kuliahnya dan mencetak kartunya; sebelumnya kedua halaman itu kosong. Tombol panel tidak ikut tercetak.
+- File yang masih dipakai di soal, petunjuk ujian, atau lembar jawaban peserta tidak dapat dihapus, dan satu file yang hilang tidak lagi menggagalkan gambar lain.
 - Statistik ujian memakai peserta ujian itu sendiri, persentase nilai, dan nilai esai yang sebenarnya; batas lulus dan lebar rentang dapat diatur di halaman laporan.
 - Tab "Wawasan AI" yang berisi contoh tetap diganti "Penguasaan Topik" yang dihitung dari jawaban peserta.
 - Data panel staf diperbarui saat berpindah halaman, saat kembali ke tab, atau lewat tombol "Perbarui data", tanpa menghapus isian yang belum disimpan.

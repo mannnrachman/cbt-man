@@ -1,7 +1,8 @@
 import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import * as XLSX from "xlsx";
-import { upsertUserServer, getUsersList, mutateUserServer } from "@/lib/server/users/functions";
+import { upsertUserServer, getPesertaList, getUsersList, mutateUserServer } from "@/lib/server/users/functions";
+import { useAuthStore } from "@/lib/cbt/auth-store";
 import { getUnitAkademikList } from "@/lib/server/akademik/functions";
 import { uid } from "@/lib/cbt/storage";
 import type { UnitAkademik, User } from "@/lib/cbt/types";
@@ -24,11 +25,12 @@ import { tandaiDataUsang } from "@/lib/cbt/repos";
 export const Route = createFileRoute("/_authenticated/admin/peserta/")({
   component: PesertaPage,
   loader: async () => {
-    const [allUsers, allUnits] = await Promise.all([
+    const [allUsers, daftar, allUnits] = await Promise.all([
       getUsersList(),
+      getPesertaList(),
       getUnitAkademikList(),
     ]);
-    return { allUsers, allUnits };
+    return { allUsers, daftar, allUnits };
   }
 });
 
@@ -36,11 +38,16 @@ type PesertaWithPwd = User & { _initialPassword?: string };
 
 function PesertaPage() {
   const { confirm, dialog } = useConfirmDialog();
-  const { allUsers, allUnits } = Route.useLoaderData();
+  const { allUsers, daftar, allUnits } = Route.useLoaderData();
+  // Mengubah akun hanya untuk Super Admin; server menolak role lain. Staf lain melihat pesertanya sendiri.
+  const bolehUbah = useAuthStore((s) => s.user)?.role === "super_admin";
   const router = useRouter();
   
-  const peserta = (allUsers as User[]).filter((u: User) => u.role === "mahasiswa");
-  const units = allUnits;
+  const akun = new Map((allUsers as User[]).map((u) => [u.id, u]));
+  const peserta = daftar;
+  const units = bolehUbah
+    ? allUnits
+    : [...new Map(daftar.flatMap((p) => p.unitId && p.unit ? [[p.unitId, { id: p.unitId, nama: p.unit }] as const] : [])).values()];
 
   const [editing, setEditing] = useState<PesertaWithPwd | null>(null);
   const [open, setOpen] = useState(false);
@@ -99,7 +106,7 @@ function PesertaPage() {
       
       let added = 0;
       let failed = 0;
-      const localUnits = [...units];
+      const localUnits = [...allUnits];
       
       for (const r of rows) {
         const username = String(r.username ?? r.Username ?? "").trim();
@@ -164,9 +171,10 @@ function PesertaPage() {
     <AdminPage>
       <AdminPageHeader
         title="Akun Peserta"
-        description="Kelola data mahasiswa, grup kelas, dan import akun dari Excel."
+        description={bolehUbah ? "Kelola data mahasiswa, grup kelas, dan import akun dari Excel." : "Peserta pada mata kuliah yang Anda kelola. Akunnya diatur oleh Super Admin."}
         action={
           <>
+            {bolehUbah && <>
             <input id="file-upload" type="file" accept=".xlsx,.xls" hidden onChange={(e) => {
               const f = e.target.files?.[0]; if (f) importExcel(f); e.target.value = "";
             }} />
@@ -180,6 +188,7 @@ function PesertaPage() {
                 <UsersIcon className="mr-2 h-4 w-4" /> Unit Akademik
               </Button>
             </Link>
+            </>}
             <Link to="/admin/peserta/online">
               <Button variant="outline" size="sm" className="h-9">
                 <Activity className="mr-2 h-4 w-4" /> Live Ujian
@@ -190,9 +199,9 @@ function PesertaPage() {
                 <Printer className="mr-2 h-4 w-4" /> Cetak Kartu
               </Button>
             </Link>
-            <Button onClick={() => { setEditing(null); setOpen(true); }} size="sm" className="h-9">
+            {bolehUbah && <Button onClick={() => { setEditing(null); setOpen(true); }} size="sm" className="h-9">
               <Plus className="mr-2 h-4 w-4" /> Tambah Akun
-            </Button>
+            </Button>}
           </>
         }
       />
@@ -229,7 +238,7 @@ function PesertaPage() {
             <Table>
               <TableHeader>
                 <TableRow className="bg-muted/50">
-                  <TableHead className="w-12 text-center">
+                  {bolehUbah && <TableHead className="w-12 text-center">
                     <Checkbox
                       checked={shown.length > 0 && shown.every((p) => selectedIds.includes(p.id))}
                       onCheckedChange={(checked) => setSelectedIds((ids) => {
@@ -239,29 +248,29 @@ function PesertaPage() {
                       })}
                       aria-label="Pilih semua peserta pada halaman ini"
                     />
-                  </TableHead>
+                  </TableHead>}
                   <TableHead className="font-semibold text-foreground">Username</TableHead>
                   <TableHead className="font-semibold text-foreground">Nama Lengkap</TableHead>
                   <TableHead className="font-semibold text-foreground text-center">Grup / Kelas</TableHead>
                   <TableHead className="font-semibold text-foreground text-center">Status</TableHead>
-                  <TableHead className="font-semibold text-foreground text-center">Aksi</TableHead>
+                  {bolehUbah && <TableHead className="font-semibold text-foreground text-center">Aksi</TableHead>}
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {shown.map((p) => (
                   <TableRow key={p.id} className="hover:bg-accent">
-                    <TableCell className="text-center">
+                    {bolehUbah && <TableCell className="text-center">
                       <Checkbox
                         checked={selectedIds.includes(p.id)}
                         onCheckedChange={(checked) => setSelectedIds((ids) => checked ? [...ids, p.id] : ids.filter((id) => id !== p.id))}
                         aria-label={`Pilih ${p.namaLengkap}`}
                       />
-                    </TableCell>
+                    </TableCell>}
                     <TableCell className="font-medium text-foreground">{p.username}</TableCell>
                     <TableCell className="text-muted-foreground">{p.namaLengkap}</TableCell>
                     <TableCell className="text-center">
                       <Badge variant="outline" className="bg-muted font-medium">
-                        {units.find((g) => g.id === p.unitId)?.nama ?? "-"}
+                        {p.unit ?? "-"}
                       </Badge>
                     </TableCell>
                     <TableCell className="text-center">
@@ -277,21 +286,21 @@ function PesertaPage() {
                         </Badge>
                       )}
                     </TableCell>
-                    <TableCell className="text-center">
+                    {bolehUbah && <TableCell className="text-center">
                       <div className="flex justify-center items-center gap-2">
-                        <Button variant="outline" size="sm" onClick={() => { setEditing(p); setOpen(true); }} className="h-8 w-8 p-0">
+                        <Button variant="outline" size="sm" onClick={() => { setEditing(akun.get(p.id) ?? null); setOpen(true); }} className="h-8 w-8 p-0">
                           <Pencil className="h-4 w-4 text-muted-foreground" />
                         </Button>
                         <Button variant="ghost" size="sm" onClick={() => setDeleteId(p.id)} className="h-8 w-8 p-0 text-destructive hover:bg-destructive/10 hover:text-destructive">
                           <Trash2 className="h-4 w-4" />
                         </Button>
                       </div>
-                    </TableCell>
+                    </TableCell>}
                   </TableRow>
                 ))}
                 {shown.length === 0 && (
                   <TableRow>
-                    <TableCell colSpan={6} className="h-48 text-center">
+                    <TableCell colSpan={bolehUbah ? 6 : 4} className="h-48 text-center">
                       <div className="flex flex-col items-center justify-center text-muted-foreground">
                         <FileX className="h-10 w-10 text-muted-foreground mb-3" />
                         <p>Tidak ada data peserta yang sesuai.</p>
@@ -337,7 +346,7 @@ function PesertaPage() {
         </Card>
       </AdminPageContent>
       
-      <PesertaDialog open={open} onOpenChange={setOpen} editing={editing} units={units} onSaved={refresh} />
+      <PesertaDialog open={open} onOpenChange={setOpen} editing={editing} units={allUnits} onSaved={refresh} />
 
       <Dialog open={!!deleteId} onOpenChange={(v) => !v && setDeleteId(null)}>
         <DialogContent className="sm:max-w-md">

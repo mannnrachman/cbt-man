@@ -1,33 +1,30 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
-import { getUsersList } from "@/lib/server/users/functions";
-import { getUnitAkademikList } from "@/lib/server/akademik/functions";
-import { getPublicBootConfigServer } from "@/lib/server/snapshot/functions";
+import { configRepo, unitAkademikRepo, useDataPanel } from "@/lib/cbt/repos";
+import { getPesertaList } from "@/lib/server/users/functions";
 import { Card } from "@/components/ui/card";
 import { AdminPage, AdminPageHeader } from "@/components/cbt/AdminPage";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Printer } from "lucide-react";
-import type { User, UnitAkademik } from "@/lib/cbt/types";
 
 export const Route = createFileRoute("/_authenticated/admin/peserta/kartu")({
   component: KartuPage,
-  loader: async () => {
-    const [allUsers, units, config] = await Promise.all([
-      getUsersList(),
-      getUnitAkademikList(),
-      getPublicBootConfigServer(),
-    ]);
-    return { allUsers, units, config };
-  }
+  loader: () => getPesertaList(),
 });
 
 function KartuPage() {
-  const { allUsers, units, config } = Route.useLoaderData();
+  // Daftar yang sama dengan halaman Akun Peserta, sudah dibatasi server menurut cakupan stafnya.
+  const daftar = Route.useLoaderData();
+  useDataPanel();
+  const units = unitAkademikRepo.all();
   const [unitId, setUnitId] = useState<string>("all");
-  const peserta = (allUsers as User[]).filter((u: User) => u.role === "mahasiswa" && (unitId === "all" || u.unitId === unitId));
+  // Memilih fakultas atau prodi mencakup prodi dan kelas di bawahnya.
+  const dipilih = new Set([unitId]);
+  for (const id of dipilih) for (const u of units) if (u.parentId === id) dipilih.add(u.id);
+  const peserta = daftar.filter((u) => (unitId === "all" || (!!u.unitId && dipilih.has(u.unitId))));
 
-  const appName = config?.appName || "CBT-MAN";
+  const appName = configRepo.get().appName || "CBT-MAN";
 
   return (
     <AdminPage className="">
@@ -41,7 +38,7 @@ function KartuPage() {
                 <SelectTrigger className="w-full sm:w-56"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">Semua unit</SelectItem>
-                  {units.map((u) => {
+                  {units.filter((u) => u.tipe !== "kategori_bebas").map((u) => {
                     const parent = u.parentId ? units.find((x) => x.id === u.parentId) : undefined;
                     const tipeLabel = u.tipe === "prodi" ? "Prodi" : u.tipe === "fakultas" ? "Fakultas" : "Kelas";
                     return (
@@ -63,14 +60,14 @@ function KartuPage() {
           const u = units.find((x) => x.id === p.unitId);
           const parentU = u?.parentId ? units.find((x) => x.id === u.parentId) : undefined;
           return (
-            <Card key={p.id} className="p-4 break-inside-avoid">
+            <Card key={p.id} className="p-4 break-inside-avoid break-words">
               <div className="mb-2 flex items-center gap-2 border-b pb-2 text-sm font-semibold">
-                <span className="grid h-7 w-7 place-items-center rounded bg-primary text-primary-foreground">Z</span>
+                <span className="grid h-7 w-7 place-items-center rounded bg-primary text-primary-foreground">{appName.trim().charAt(0).toUpperCase()}</span>
                 {appName} — Kartu Ujian
               </div>
               <div className="space-y-1 text-sm">
                 <div><span className="text-muted-foreground">Nama:</span> <strong>{p.namaLengkap}</strong></div>
-                <div><span className="text-muted-foreground">Username:</span> <code>{p.username}</code></div>
+                <div><span className="text-muted-foreground">Username:</span> <code className="break-all">{p.username}</code></div>
                 <div><span className="text-muted-foreground">Password awal:</span> <code>{p.username}123</code></div>
                 <div>
                   <span className="text-muted-foreground">Unit:</span>{" "}

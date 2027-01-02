@@ -4,7 +4,8 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { prisma } from "../db/prisma";
 import {
-	OPERATOR_SESSION_KEYS,
+	HAPUS_SESI_KEYS,
+	PANTAU_KEYS,
 	requireCaller,
 	seedIfNeeded,
 	operatorHasAnyNav,
@@ -382,7 +383,7 @@ export const mutateSesiServer = createServerFn({ method: "POST" })
 			const { action, payload } = data;
 
 			if (isOperatorRole(caller.role)) {
-				if (!(await operatorHasAnyNav(caller, OPERATOR_SESSION_KEYS)))
+				if (!(await operatorHasAnyNav(caller, HAPUS_SESI_KEYS)))
 					return { ok: false as const, error: "Forbidden" };
 				if (caller.role === "evaluator") {
 					return { ok: false as const, error: "Evaluator hanya dapat memperbarui penilaian." };
@@ -436,7 +437,7 @@ export const deleteAllExamSessionsServer = createServerFn({ method: "POST" })
 			if (!caller) return { ok: false as const, error: "Forbidden" };
 			if (caller.role !== "super_admin") {
 				if (!isExamManagerRole(caller.role) ||
-					!(await operatorHasAnyNav(caller, OPERATOR_SESSION_KEYS)) ||
+					!(await operatorHasAnyNav(caller, HAPUS_SESI_KEYS)) ||
 					!(await operatorCanTouchUjian(caller, data.ujianId))) {
 					return { ok: false as const, error: "Forbidden" };
 				}
@@ -483,7 +484,7 @@ export const actionLiveSesiServer = createServerFn({ method: "POST" })
 					// Evaluator hanya menilai; menghentikan ujian berjalan adalah wewenang pengelolanya.
 					!(
 						isExamManagerRole(caller.role) &&
-						(await operatorHasAnyNav(caller, OPERATOR_SESSION_KEYS)) &&
+						(await operatorHasAnyNav(caller, PANTAU_KEYS)) &&
 						(await operatorCanTouchUjian(caller, sesi.ujianId))
 					))
 			) {
@@ -509,7 +510,7 @@ export const actionLiveSesiServer = createServerFn({ method: "POST" })
 export const getLiveOnlineSesis = createServerFn({ method: "GET" }).handler(
 	async () => {
 		const caller = await requireCaller();
-		if (!caller || caller.role === "mahasiswa") return [];
+		if (!caller || (caller.role !== "super_admin" && !(await operatorHasAnyNav(caller, PANTAU_KEYS)))) return [];
 		const rows = await prisma.sesiUjian.findMany({
 			where: { status: "sedang" },
 			include: { peserta: true, ujian: true }
