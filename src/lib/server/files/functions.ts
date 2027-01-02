@@ -11,7 +11,7 @@ import {
   operatorCanTouchUjian,
   pesertaCanTouchUjian,
 } from "@/lib/server/db/auth";
-import type { NavKey, Role } from "@/lib/cbt/types";
+import type { NavKey, Role, Soal } from "@/lib/cbt/types";
 import { isOperatorRole } from "@/lib/cbt/roles";
 import { BackupFormatError, FileBackupSchema, type FileBackup } from "@/lib/cbt/backup-format";
 import { safeFileExtension } from "@/lib/cbt/file-extension";
@@ -233,10 +233,12 @@ async function pesertaCanAccessFile(
   // Soal referenced by the peserta's own sesi for those assigned exams.
   const sesiRows = await prisma.sesiUjian.findMany({
     where: { pesertaId: caller.id },
-    select: { ujianId: true, soalIds: true, status: true },
+    select: { ujianId: true, soalIds: true, soalSnapshot: true, status: true },
   });
   const released = await releasedExamIds(assigned);
   const soalIds = new Set<string>();
+  // Peserta melihat soal dari salinan sesinya; bank hanya untuk sesi lama tanpa salinan.
+  const salinan: Soal[] = [];
   // Pembahasan reveal policy, mirroring pesertaSnapshot: only finished sesi of
   // exams that publish result detail reveal pembahasan; redaction wins when a
   // soal is shared with a non-revealed sesi.
@@ -246,15 +248,16 @@ async function pesertaCanAccessFile(
     const ujian = assignedById.get(s.ujianId);
     if (!ujian) continue;
     const canReveal = s.status === "selesai" && ujian.showResult && ujian.showResultDetail && released.has(ujian.id);
+    const snapshot = parseJson<Soal[]>(s.soalSnapshot, []);
+    const copied = new Set(snapshot.map((soal) => soal.id));
+    salinan.push(...snapshot);
     for (const sid of parseJson<string[]>(s.soalIds, [])) {
-      soalIds.add(sid);
+      if (!copied.has(sid)) soalIds.add(sid);
       (canReveal ? revealed : withheld).add(sid);
     }
   }
   for (const id of withheld) revealed.delete(id);
-  if (soalIds.size === 0) return false;
-
-  const soalRows = await prisma.soal.findMany({
+  const soalRows = soalIds.size === 0 ? [] : await prisma.soal.findMany({
     where: { id: { in: [...soalIds] } },
     select: {
       id: true,
@@ -264,7 +267,7 @@ async function pesertaCanAccessFile(
       jawaban: { select: { detail: true } },
     },
   });
-  for (const soal of soalRows) {
+  for (const soal of [...salinan, ...soalRows]) {
     if (soal.audioFileId && soal.audioFileId === fileId) return true;
     for (const id of extractFileIds(soal.detail)) allowed.add(id);
     if (revealed.has(soal.id)) {
@@ -312,6 +315,16 @@ async function operatorCanAccessFile(
   }
   for (const ujian of ujians) {
     if (await operatorCanTouchUjian(caller, ujian.id)) return true;
+  }
+
+  // Soal di bank bisa sudah diganti atau dihapus, sedangkan penilai tetap membaca salinan pada sesi.
+  const sesi = await prisma.sesiUjian.findMany({
+    where: { OR: [{ soalSnapshot: { contains: marker } }, { soalSnapshot: { contains: `"audioFileId":${JSON.stringify(fileId)}` } }] },
+    distinct: ["ujianId"],
+    select: { ujianId: true },
+  });
+  for (const { ujianId } of sesi) {
+    if (await operatorCanTouchUjian(caller, ujianId)) return true;
   }
 
   // Unreferenced files follow the file-manager list boundary.

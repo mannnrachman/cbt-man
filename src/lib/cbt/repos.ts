@@ -101,6 +101,7 @@ const cache = {
 	} as AppConfig,
 };
 
+let loadedAt = 0;
 let loadPromise: Promise<void> | null = null;
 
 export function invalidateReposCache(): void {
@@ -129,6 +130,7 @@ export async function hydrateRepos(): Promise<void> {
 		loadPromise = getCbtSnapshot()
 			.then((snapshot) => {
 				applySnapshot(snapshot);
+				loadedAt = performance.now();
 			})
 			.catch((error) => {
 				loadPromise = null;
@@ -137,6 +139,13 @@ export async function hydrateRepos(): Promise<void> {
 	}
 
 	await loadPromise;
+}
+
+/** Nilai terbuka karena waktu berlalu, bukan karena tindakan peserta, jadi data lama harus diambil ulang. */
+export async function refreshRepos(): Promise<void> {
+	if (performance.now() - loadedAt > 5_000) invalidateReposCache();
+	// Saat koneksi putus, data yang sudah ada tetap ditampilkan.
+	await hydrateRepos().catch(() => undefined);
 }
 
 export async function loadPublicBootConfig(): Promise<PublicBootConfig> {

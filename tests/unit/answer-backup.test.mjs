@@ -33,13 +33,22 @@ test("only answers the server has not accepted are counted, and option changes c
 });
 
 test("unsaved answers survive a reload for the same session and user only", () => {
-  writeAnswerBackup("s1", "a", [answer("q2", "offline")]);
+  writeAnswerBackup("s1", "a", [answer("q2", "offline")], [saved]);
   assert.equal(countBackedUpAnswers(), 1);
   assert.deepEqual(restoreAnswers("s1", "a", saved).map((item) => item.jawabanEssay), ["lama", "offline"]);
   assert.deepEqual(restoreAnswers("s2", "a", saved), saved);
   assert.deepEqual(restoreAnswers("s1", "b", saved), saved);
   writeAnswerBackup("s1", "a", []);
   assert.equal(countBackedUpAnswers(), 0);
+});
+
+test("a backup never overwrites an answer changed meanwhile from another computer", () => {
+  const sent = [answer("q1", "lama"), answer("q2", "terkirim")];
+  writeAnswerBackup("s1", "a", [answer("q2", "terbaru")], [saved, sent]);
+  const q2 = (server) => restoreAnswers("s1", "a", [saved[0], answer("q2", server)])[1];
+  assert.deepEqual(q2(""), answer("q2", "terbaru"));
+  assert.deepEqual(q2("terkirim"), answer("q2", "terbaru"), "the save arrived but its reply was lost");
+  assert.deepEqual(q2("dari komputer B"), answer("q2", "dari komputer B"));
 });
 
 test("a damaged backup is ignored instead of breaking the exam page", () => {

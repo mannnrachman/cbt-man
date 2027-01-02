@@ -193,6 +193,7 @@ async function replaceData(
 	rows: RestoreRows,
 	config: BackupConfig,
 	hasCalendar: boolean,
+	hasClaims: boolean,
 ): Promise<number> {
 	await deleteExamData(tx);
 	await tx.user.deleteMany();
@@ -266,14 +267,15 @@ async function replaceData(
 		})),
 	}));
 	// Backup sebelum ada klaim token hanya mencatat pemakainya pada token itu sendiri.
-	const legacyClaims = token.filter((item) => item.dipakaiOleh).map((item) => ({
+	const userIds = new Set(rows.users.map((item) => item.id));
+	const legacyClaims = token.filter((item) => item.dipakaiOleh && userIds.has(item.dipakaiOleh)).map((item) => ({
 		id: `tc_legacy_${item.id}`,
 		ujianId: item.ujianId,
 		pesertaId: item.dipakaiOleh!,
 		kode: item.kode,
 		claimedAt: item.dipakaiAt ?? Date.now(),
 	}));
-	const claims = rows.tokenClaims.length
+	const claims = hasClaims
 		? rows.tokenClaims
 		: [...new Map(legacyClaims.map((claim) => [`${claim.ujianId}::${claim.pesertaId}`, claim])).values()];
 	await inBatches(claims, (batch) => tx.tokenClaim.createMany({
@@ -363,6 +365,7 @@ export async function restoreBackup(
 			await prisma.$transaction(async (tx) => {
 				clearedSemester = await replaceData(
 					tx, rows, config!, sections.has("tahunAkademik") && sections.has("semester"),
+					sections.has("tokenClaims"),
 				);
 				if (sections.has("files")) await promoteFileRestore(plan);
 				const completed = await writeAuditLog({ ...entry, details: JSON.stringify({ phase: "succeeded" }) }, tx);

@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { createFileRoute, Link, useParams } from "@tanstack/react-router";
-import { ujianRepo, sesiRepo, usersRepo, soalRepo, hydrateRepos, mataKuliahRepo, semesterRepo, unitAkademikRepo, deleteAllExamSessions, gradeEssay, esaiBelumDinilai, soalUntukSesi } from "@/lib/cbt/repos";
+import { ujianRepo, sesiRepo, usersRepo, hydrateRepos, mataKuliahRepo, semesterRepo, unitAkademikRepo, deleteAllExamSessions, gradeEssay, esaiBelumDinilai, soalUntukSesi } from "@/lib/cbt/repos";
 import { jawabanBenar, statusNilai } from "@/lib/cbt/scoring";
 import { StatusBadge } from "@/components/cbt/StatusBadge";
 import { exportSheet, stripHtml } from "@/lib/cbt/excel";
@@ -484,8 +484,7 @@ function ExamReportTab({ ujian, sesis }: { ujian: Ujian, sesis: SesiUjian[] }) {
 
   function exportAnalisisExcel() {
     const users = usersRepo.all();
-    const soals = soalRepo.all();
-    const stats = analisisButir(completed, soals);
+    const stats = analisisButir(completed, soalUntukSesi);
     
     // --- SHEET 2: GRID JAWABAN ---
     const kolomSoal = Math.max(1, stats.length);

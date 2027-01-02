@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
-import { sesiRepo, ujianRepo, soalRepo, mataKuliahRepo, semesterRepo, usersRepo } from "@/lib/cbt/repos";
+import { sesiRepo, ujianRepo, soalUntukSesi, mataKuliahRepo, semesterRepo, usersRepo } from "@/lib/cbt/repos";
 
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -28,8 +28,7 @@ function AnalisisPage() {
   const sesis = sesiRepo
     .all()
     .filter((s) => s.ujianId === ujianId && s.status === "selesai");
-  const soals = soalRepo.all();
-  const stats = analisisButir(sesis, soals);
+  const stats = analisisButir(sesis, soalUntukSesi);
 
   function exportExcel() {
     const selectedUjian = ujians.find((u) => u.id === ujianId);
@@ -54,11 +53,11 @@ function AnalisisPage() {
         "Label DK",
       ],
       ...stats.map((s, i) => {
-        const soal = soals.find((x) => x.id === s.soalId);
+        const soal = s.soal;
         return [
           i + 1,
-          stripHtml(soal?.detail ?? "-").slice(0, 200),
-          soal?.tipe ?? "-",
+          stripHtml(soal.detail ?? "-").slice(0, 200),
+          soal.tipe ?? "-",
           s.jumlahMengerjakan,
           s.jumlahBenar,
           Math.round(s.tingkatKesukaran * 1000) / 10 + "%",
@@ -141,14 +140,14 @@ function AnalisisPage() {
 
       <div className="space-y-4">
         {stats.map((s, i) => {
-          const soal = soals.find((x) => x.id === s.soalId);
+          const soal = s.soal;
           return (
             <Card key={s.soalId} className="border ring-1 ring-border/30 overflow-hidden">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b bg-muted/20 p-4">
                 <div className="flex items-center gap-2">
                   <Badge variant="default" className="font-semibold">#{i + 1}</Badge>
                   <Badge variant="outline" className="font-semibold text-label">
-                    {soal?.tipe}
+                    {soal.tipe}
                   </Badge>
                 </div>
                 <div className="flex flex-wrap items-center gap-3 text-label">

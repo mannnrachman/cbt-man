@@ -317,3 +317,19 @@ test("the exam editor warns when the duration is longer than the schedule", asyn
   await page.goto(`/admin/ujian/${id}`);
   await expect(page.getByText(/Durasi 120 menit lebih panjang dari rentang jadwal \(60 menit\)/)).toBeVisible();
 });
+
+test("a score that opens after the exam ends appears without reloading the page", async ({ page }) => {
+  const id = await seedExam();
+  await seedSession(id, 50 * MINUTE, [`${run}-a`]);
+  await db.sesiUjian.update({ where: { id }, data: { status: "selesai", skorTotal: 10, maxSkor: 20 } });
+  await login(page, id);
+  await page.goto(`/peserta/ujian/${id}/hasil`);
+  await expect(page.getByText("Nilai tidak ditampilkan")).toBeVisible();
+
+  await db.ujian.update({ where: { id }, data: { endAt: BigInt(Date.now() - 1) } });
+  // Data yang baru saja dimuat sengaja tidak diambil ulang.
+  await page.waitForTimeout(5_200);
+  await page.getByRole("link", { name: "← Kembali ke daftar ujian" }).click();
+  await page.getByRole("link", { name: "Lihat hasil" }).click();
+  await expect(page.getByText("dari 20, nilai sementara")).toBeVisible();
+});

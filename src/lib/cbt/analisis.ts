@@ -3,6 +3,7 @@ import type { SesiUjian, Soal } from "./types";
 
 export type ButirSoalStat = {
   soalId: string;
+  soal: Soal;
   jumlahMengerjakan: number;
   jumlahBenar: number;
   tingkatKesukaran: number; // 0..1 (proporsi benar)
@@ -22,9 +23,15 @@ function isCorrect(j: { jawabanIds: string[] }, soal: Soal): boolean {
 
 export function analisisButir(
   sesisSelesai: SesiUjian[],
-  soals: Soal[],
+  soalUntuk: (sesi: SesiUjian) => (soalId: string) => Soal | undefined,
 ): ButirSoalStat[] {
-  const soalMap = new Map(soals.map((s) => [s.id, s]));
+  // Dinilai dengan soal yang diterima tiap peserta, bukan isi bank saat ini.
+  const cari = new Map(sesisSelesai.map((sesi) => [sesi, soalUntuk(sesi)]));
+  const benarPada = (sesi: SesiUjian, soalId: string) => {
+    const j = sesi.jawaban.find((x) => x.soalId === soalId);
+    const soal = cari.get(sesi)?.(soalId);
+    return !!j && !!soal && isCorrect(j, soal);
+  };
   // urutkan sesi berdasarkan skorTotal desc untuk diskriminasi
   const sorted = [...sesisSelesai].sort(
     (a, b) => (b.skorTotal ?? 0) - (a.skorTotal ?? 0),
@@ -40,7 +47,8 @@ export function analisisButir(
   sesisSelesai.forEach((s) => s.jawaban.forEach((j) => soalIds.add(j.soalId)));
 
   for (const sid of soalIds) {
-    const soal = soalMap.get(sid);
+    const pemilik = sesisSelesai.find((sesi) => sesi.jawaban.some((j) => j.soalId === sid) && cari.get(sesi)?.(sid));
+    const soal = pemilik && cari.get(pemilik)?.(sid);
     if (!soal) continue;
 
     let benarCount = 0;
@@ -52,26 +60,21 @@ export function analisisButir(
       const j = sesi.jawaban.find((x) => x.soalId === sid);
       if (!j) continue;
       totalCount++;
-      if (isCorrect(j, soal)) benarCount++;
+      if (benarPada(sesi, sid)) benarCount++;
       j.jawabanIds.forEach((oid) => {
         dayaPengecoh[oid] = (dayaPengecoh[oid] ?? 0) + 1;
       });
     }
 
-    const upperBenar = upper.filter((sesi) => {
-      const j = sesi.jawaban.find((x) => x.soalId === sid);
-      return j ? isCorrect(j, soal) : false;
-    }).length;
-    const lowerBenar = lower.filter((sesi) => {
-      const j = sesi.jawaban.find((x) => x.soalId === sid);
-      return j ? isCorrect(j, soal) : false;
-    }).length;
+    const upperBenar = upper.filter((sesi) => benarPada(sesi, sid)).length;
+    const lowerBenar = lower.filter((sesi) => benarPada(sesi, sid)).length;
 
     const indeksDiskriminasi = cut > 0 ? (upperBenar - lowerBenar) / cut : 0;
     const tingkatKesukaran = totalCount > 0 ? benarCount / totalCount : 0;
 
     out.push({
       soalId: sid,
+      soal,
       jumlahMengerjakan: totalCount,
       jumlahBenar: benarCount,
       tingkatKesukaran,

@@ -142,5 +142,5 @@ export function recomputeSkor(
 ): SesiUjian {
   const total = sesi.jawaban.reduce((a, j) => a + (j.skor ?? 0), 0);
   const maxSkor = sesi.jawaban.length * ujian.poinBenar;
-  return { ...sesi, skorTotal: total, maxSkor };
+  return { ...sesi, skorTotal: Math.round(total * 100) / 100, maxSkor: Math.round(maxSkor * 100) / 100 };
 }
