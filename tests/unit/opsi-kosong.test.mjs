@@ -15,7 +15,11 @@ test("what the editor leaves behind after deleting counts as empty, an image or 
     assert.equal(adaIsi(kosong), false, kosong);
     assert.equal(masalahSoal(soal("s", ["a", kosong])), "Ada pilihan jawaban yang kosong", kosong);
   }
-  for (const isi of ["0", '<img src="file://f_1">', "$x^2$", "a &lt; b"]) assert.equal(adaIsi(isi), true, isi);
+  for (const isi of ["0", '<img src="file://f_1">', "$x^2$", "a &lt; b", "< 5 >", "<"]) assert.equal(adaIsi(isi), true, isi);
+  const mulai = performance.now();
+  adaIsi("<".repeat(200_000));
+  adaIsi("<a".repeat(200_000));
+  assert.ok(performance.now() - mulai < 1_000, "a long run of < does not block the server");
 });
 
 test("participants never get an empty choice: saving and publishing refuse it, old questions can still be fixed", async () => {
@@ -41,6 +45,9 @@ test("participants never get an empty choice: saving and publishing refuse it, o
 
 test("the result page names every question type", () => {
   const halaman = readFileSync(new URL("../../src/routes/_authenticated/peserta.ujian.$id.hasil.tsx", import.meta.url), "utf8");
-  assert.match(halaman, /TIPE_SOAL: Record<TipeSoal, string>/);
+  const label = Object.fromEntries([...halaman.match(/TIPE_SOAL: Record<TipeSoal, string> = \{([^}]*)\}/)[1].matchAll(/(\w+): "([^"]*)"/g)].map((m) => [m[1], m[2]]));
+  assert.deepEqual(label, {
+    pg: "Pilihan ganda", multi: "Pilihan ganda, boleh lebih dari satu jawaban", bs: "Benar atau salah", essay: "Esai",
+  });
   assert.match(halaman, /\{TIPE_SOAL\[soal\.tipe\]\}/);
 });
