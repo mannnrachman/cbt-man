@@ -222,6 +222,9 @@ test("esai dihitung dari salinan sesi walau soalnya berubah atau hilang dari ban
   assert.equal(scoring.hitungEsaiBelumDinilai(sesi, (id) => pilihan(id)), 2);
   const bank = new Map(SOAL.map((s) => [s.id, s]));
   assert.equal(scoring.hitungEsaiBelumDinilai({ ...sesi, soalSnapshot: [] }, (id) => bank.get(id)), 2);
+  // Sesi lama tanpa salinan: soal yang sudah dihapus dan belum bernilai tidak boleh dianggap final.
+  const dinilai = jawabanAwal().map((j) => (bank.get(j.soalId)?.tipe === "essay" ? j : { ...j, skor: 1 }));
+  assert.equal(scoring.hitungEsaiBelumDinilai({ soalSnapshot: [], jawaban: dinilai }, () => undefined), 2);
 });
 
 test("peserta menerima jumlah benar dari server tanpa kunci jawaban", async (t) => {

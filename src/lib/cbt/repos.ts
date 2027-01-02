@@ -498,10 +498,19 @@ export const esaiBelumDinilai = (sesi: SesiUjian) => hitungEsaiBelumDinilai(sesi
 
 type GradeEssayInput = Parameters<typeof gradeEssayServer>[0]["data"];
 
+type GradeEssayResult = { ok: true } | { ok: false; conflict: boolean; error: string };
+
+let antreanNilai: Promise<unknown> = Promise.resolve();
+
+/** Dikirim satu per satu: jawaban server yang datang terlambat tidak boleh menimpa nilai yang lebih baru. */
+export function gradeEssay(data: GradeEssayInput): Promise<GradeEssayResult> {
+	const hasil = antreanNilai.then(() => kirimNilai(data));
+	antreanNilai = hasil;
+	return hasil;
+}
+
 /** Simpan satu nilai esai. Cache hanya mengikuti keadaan yang dinyatakan server. */
-export async function gradeEssay(
-	data: GradeEssayInput,
-): Promise<{ ok: true } | { ok: false; conflict: boolean; error: string }> {
+async function kirimNilai(data: GradeEssayInput): Promise<GradeEssayResult> {
 	try {
 		const result = await gradeEssayServer({ data });
 		if (result.sesi) {
