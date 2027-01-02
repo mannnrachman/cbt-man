@@ -4,7 +4,7 @@ import { AudioPlayer } from "@/components/cbt/AudioPlayer";
 import { RichView } from "@/components/cbt/RichEditor";
 import { Button } from "@/components/ui/button";
 import { useAuthStore } from "@/lib/cbt/auth-store";
-import { hydrateRepos, invalidateReposCache, refreshRepos, sesiRepo, soalBySessionId, ujianRepo } from "@/lib/cbt/repos";
+import { hydrateRepos, invalidateReposCache, refreshRepos, sesiPesertaRepo, soalBySessionId, ujianRepo } from "@/lib/cbt/repos";
 import { jawabanBenar, statusNilai } from "@/lib/cbt/scoring";
 import { cn } from "@/lib/utils";
 import { StatusBadge } from "@/components/cbt/StatusBadge";
@@ -42,7 +42,7 @@ function HasilPeserta() {
 	const { id } = useParams({ from: "/_authenticated/peserta/ujian/$id/hasil" });
 	const user = useAuthStore((s) => s.user)!;
 	const ujian = ujianRepo.byId(id);
-	const sesi = sesiRepo
+	const sesi = sesiPesertaRepo
 		.all()
 		.find(
 			(s) =>

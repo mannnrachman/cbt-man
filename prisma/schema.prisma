@@ -121,6 +121,8 @@ model Jawaban {
   detail String
   benar  Boolean
   soal   Soal    @relation(fields: [soalId], references: [id], onDelete: Cascade)
+
+  @@index([soalId])
 }
 
 model Ujian {

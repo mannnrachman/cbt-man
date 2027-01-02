@@ -1,9 +1,11 @@
 import { createFileRoute, Link, useBlocker, useParams } from "@tanstack/react-router";
 import { useState } from "react";
-import { sesiRepo, ujianRepo, usersRepo, hydrateRepos, gradeEssay, esaiBelumDinilai, soalUntukSesi } from "@/lib/cbt/repos";
+import { muatSesiDetail, sesiDetailById, ujianRepo, usersRepo, gradeEssay, esaiBelumDinilai, soalUntukSesi } from "@/lib/cbt/repos";
+import { useDetail } from "@/lib/cbt/detail";
+import { MuatData } from "@/components/cbt/MuatData";
 import { useAuthStore } from "@/lib/cbt/auth-store";
 import { statusNilai } from "@/lib/cbt/scoring";
-import type { JawabanSesi } from "@/lib/cbt/types";
+import type { JawabanSesi, SesiDetail } from "@/lib/cbt/types";
 import { ConfirmDialog } from "@/components/cbt/ConfirmDialog";
 import { RichView } from "@/components/cbt/RichEditor";
 import { toast } from "sonner";
@@ -11,16 +13,14 @@ import { CheckCircle2, AlertTriangle, Save } from "lucide-react";
 
 
 export const Route = createFileRoute("/_authenticated/admin/evaluasi/$id")({
-  loader: async () => {
-    try {
-      await hydrateRepos();
-    } catch {
-      // Fallback
-
-    }
-  },
-  component: EvaluasiSesi,
+  component: EvaluasiSesiPage,
 });
+
+function EvaluasiSesiPage() {
+  const { id } = useParams({ from: "/_authenticated/admin/evaluasi/$id" });
+  const query = useDetail(["sesi", id], () => muatSesiDetail(id));
+  return <MuatData query={query}>{(sesi) => <EvaluasiSesi key={id} id={id} awal={sesi} />}</MuatData>;
+}
 
 type Draft = {
   skor: string;
@@ -34,10 +34,9 @@ function draftAwal(j: JawabanSesi): Draft {
   return { skor: String(j.skor ?? ""), catatan, sebelumnya: { skor: j.skor ?? null, catatan } };
 }
 
-function EvaluasiSesi() {
-  const { id } = useParams({ from: "/_authenticated/admin/evaluasi/$id" });
+function EvaluasiSesi({ id, awal }: { id: string; awal: SesiDetail }) {
   const me = useAuthStore((s) => s.user);
-  const [sesi, setSesi] = useState(sesiRepo.byId(id));
+  const [sesi, setSesi] = useState(awal);
   const [isSaving, setIsSaving] = useState(false);
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [konflik, setKonflik] = useState<Record<string, string>>({});
@@ -45,7 +44,6 @@ function EvaluasiSesi() {
   const blocker = useBlocker({ shouldBlockFn: () => adaDraft, enableBeforeUnload: () => adaDraft, withResolver: true });
   
   if (!me) return <div className="py-20 text-center text-sm font-semibold text-muted-foreground">Akses Ditolak</div>;
-  if (!sesi) return <div className="py-20 text-center text-sm font-semibold text-muted-foreground">Sesi tidak ditemukan</div>;
   
   const ujian = ujianRepo.byId(sesi.ujianId);
   if (!ujian) return <div className="py-20 text-center text-sm font-semibold text-muted-foreground">Ujian tidak ditemukan</div>;
@@ -80,7 +78,7 @@ function EvaluasiSesi() {
     let tersimpan = 0;
     try {
       for (const [soalId, draft] of entries) {
-        const nomor = sesi!.jawaban.findIndex((j) => j.soalId === soalId) + 1;
+        const nomor = sesi.jawaban.findIndex((j) => j.soalId === soalId) + 1;
         const skor = draft.skor.trim() === "" ? Number.NaN : Number(draft.skor);
         if (!(skor >= 0 && skor <= ujian!.poinBenar)) {
           toast.error(`Pertanyaan ${nomor}: nilai harus berupa angka 0 sampai ${ujian!.poinBenar}.`);
@@ -108,7 +106,7 @@ function EvaluasiSesi() {
         }));
       }
     } finally {
-      setSesi(sesiRepo.byId(id));
+      setSesi((lama) => sesiDetailById(id) ?? lama);
       setIsSaving(false);
     }
     return tersimpan;
@@ -136,7 +134,7 @@ function EvaluasiSesi() {
       return;
     }
     const tersimpan = await simpan(entries);
-    const terbaru = sesiRepo.byId(id);
+    const terbaru = sesiDetailById(id);
     if (!terbaru || tersimpan === 0) return;
     if (tersimpan < entries.length) {
       toast.warning(`${tersimpan} dari ${entries.length} nilai tersimpan.`);

@@ -1,6 +1,6 @@
 import { ZONA_BAWAAN } from "@/lib/cbt/time";
 import { z } from "zod";
-import type { AppConfig, Modul, NavKey, Soal, SesiSnapshot, SesiUjian, TokenUjian, Topik, Ujian, User, WaktuKhusus, UnitAkademik, TahunAkademik, Semester, MataKuliah, PenawaranMataKuliah } from "@/lib/cbt/types";
+import type { AppConfig, Modul, NavKey, Soal, SoalRingkas, SesiRingkas, SesiSnapshot, SesiUjian, TokenUjian, Topik, Ujian, User, WaktuKhusus, UnitAkademik, TahunAkademik, Semester, MataKuliah, PenawaranMataKuliah } from "@/lib/cbt/types";
 import { prisma } from "@/lib/server/db/prisma";
 import { parseJson, toNumber } from "@/lib/server/db/json";
 
@@ -19,6 +19,13 @@ export type Snapshot = {
 	sesi: SesiSnapshot[];
 	waktuKhusus: WaktuKhusus[];
 	config: AppConfig;
+};
+
+/** `cakupan` membedakannya dari snapshot peserta, yang memuat soal dan jawabannya sendiri. */
+export type StaffSnapshot = Omit<Snapshot, "soal" | "sesi"> & {
+	cakupan: "staf";
+	soal: SoalRingkas[];
+	sesi: SesiRingkas[];
 };
 
 export type PublicBootConfig = Pick<
@@ -45,6 +52,10 @@ export type SnapshotRows = {
 	sesi: Awaited<ReturnType<typeof prisma.sesiUjian.findMany>>;
 	waktuKhusus: Awaited<ReturnType<typeof prisma.waktuKhusus.findMany>>;
 	config: Awaited<ReturnType<typeof prisma.appConfig.findUnique>>;
+};
+/** Token dan sesi dimuat terpisah, setelah ujian yang boleh dilihat diketahui. */
+export type StaffRows = Omit<SnapshotRows, "soal" | "token" | "sesi"> & {
+	soal: { id: string; topikId: string; createdAt: bigint }[];
 };
 
 export const roleSchema = z.enum(["super_admin", "admin_prodi", "evaluator", "mahasiswa"]);

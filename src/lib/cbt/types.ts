@@ -126,6 +126,8 @@ export const SoalSchema = z.object({
 	createdAt: z.number(),
 });
 export type Soal = z.infer<typeof SoalSchema>;
+/** Isi data umum staf; soal lengkap diambil per topik. */
+export type SoalRingkas = Pick<Soal, "id" | "topikId" | "createdAt">;
 
 // ---------------- Paket Ujian ----------------
 export const TopicSetSchema = z.object({
@@ -253,6 +255,18 @@ export type SesiUjian = z.infer<typeof SesiUjianSchema>;
  * Tidak disimpan di database.
  */
 export type SesiSnapshot = SesiUjian & { jumlahBenar?: number; esaiBelumDinilai?: number };
+/** Sesi pada data umum staf. Salinan soal dan jawaban terlalu besar untuk dikirim sekaligus. */
+export type SesiRingkas = Omit<SesiUjian, "soalIds" | "soalSnapshot" | "jawabanOrder" | "jawaban"> & {
+	jumlahEsai: number;
+	esaiBelumDinilai: number;
+};
+/** Satu sesi lengkap untuk penilaian. */
+export type SesiDetail = SesiRingkas & SesiUjian;
+/** Bagian sesi yang dipakai analisis butir soal. */
+export type SesiAnalisis = Pick<SesiUjian, "id" | "pesertaId" | "skorTotal" | "createdAt" | "soalSnapshot"> & {
+	jawaban: Pick<JawabanSesi, "soalId" | "jawabanIds" | "skor">[];
+	esaiBelumDinilai: number;
+};
 
 // ---------------- Config ----------------
 // Nav keys for RBAC menu access

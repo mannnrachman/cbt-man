@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { aturZona, ZONA_BAWAAN } from "./time";
+import { useSyncExternalStore } from "react";
 import { getCbtSnapshot, getPublicBootConfigServer } from "@/lib/server/snapshot/functions";
 import { claimExamToken as claimExamTokenServer, mutateUjianServer, mutateTokenServer } from "@/lib/server/ujian/functions";
 import { saveSettingsServer } from "@/lib/server/config/functions";
@@ -13,7 +14,9 @@ import {
 	mutateTahunAkademikServer, mutateSemesterServer, mutateMataKuliahServer 
 } from "@/lib/server/akademik/functions";
 import { mutatePenawaranMembershipServer } from "@/lib/server/akademik/functions";
+import { getSesiDetailServer } from "@/lib/server/snapshot/detail";
 import { toast } from "sonner";
+import { ambilDetail } from "./detail";
 import { participantQuestionId } from "./session-answers";
 import { syncServerClock } from "./server-clock";
 import { hitungEsaiBelumDinilai, soalSesi } from "./scoring";
@@ -22,9 +25,12 @@ import type {
 
 	Modul,
 	NavKey,
+	SesiDetail,
+	SesiRingkas,
 	SesiSnapshot,
 	SesiUjian,
 	Soal,
+	SoalRingkas,
 	TokenUjian,
 	Topik,
 	Ujian,
@@ -79,10 +85,13 @@ const cache = {
 	penawaran: [] as PenawaranMataKuliah[],
 	modul: [] as Modul[],
 	topik: [] as Topik[],
-	soal: [] as Soal[],
+	soal: [] as SoalRingkas[],
 	ujian: [] as Ujian[],
 	token: [] as TokenUjian[],
-	sesi: [] as SesiSnapshot[],
+	sesi: [] as SesiRingkas[],
+	/** Milik peserta yang masuk, lengkap dengan soal dan jawabannya sendiri. */
+	soalPeserta: [] as Soal[],
+	sesiPeserta: [] as SesiSnapshot[],
 	waktuKhusus: [] as WaktuKhusus[],
 	config: {
 		appName: "CBT-MAN",
@@ -107,6 +116,24 @@ const cache = {
 
 let loadedAt = 0;
 let loadPromise: Promise<void> | null = null;
+let loadFailed = false;
+const loadListeners = new Set<() => void>();
+
+function setLoadFailed(value: boolean) {
+	loadFailed = value;
+	loadListeners.forEach((listener) => listener());
+}
+
+/** Pemuatan terakhir gagal, jadi data yang tampil bisa berbeda dari server. */
+export function useLoadFailed(): boolean {
+	return useSyncExternalStore(
+		(listener) => {
+			loadListeners.add(listener);
+			return () => loadListeners.delete(listener);
+		},
+		() => loadFailed,
+	);
+}
 
 export function invalidateReposCache(): void {
 	loadPromise = null;
@@ -122,10 +149,15 @@ function applySnapshot(snapshot: Snapshot) {
 	cache.penawaran = snapshot.penawaran;
 	cache.modul = snapshot.modul;
 	cache.topik = snapshot.topik;
-	cache.soal = snapshot.soal;
+	if ("cakupan" in snapshot) {
+		cache.soal = snapshot.soal;
+		cache.sesi = snapshot.sesi;
+	} else {
+		cache.soalPeserta = snapshot.soal;
+		cache.sesiPeserta = snapshot.sesi;
+	}
 	cache.ujian = snapshot.ujian;
 	cache.token = snapshot.token;
-	cache.sesi = snapshot.sesi;
 	cache.waktuKhusus = snapshot.waktuKhusus;
 	cache.config = snapshot.config;
 	aturZona(snapshot.config.zonaWaktu);
@@ -137,9 +169,11 @@ export async function hydrateRepos(): Promise<void> {
 			.then((snapshot) => {
 				applySnapshot(snapshot);
 				loadedAt = performance.now();
+				setLoadFailed(false);
 			})
 			.catch((error) => {
 				loadPromise = null;
+				setLoadFailed(true);
 				throw error;
 			});
 	}
@@ -252,9 +286,9 @@ export function saveParticipantSession(
 			});
 			if (result.ok) {
 				// Cache hanya memuat jawaban yang sudah diterima server.
-				const next = cache.sesi.slice();
+				const next = cache.sesiPeserta.slice();
 				upsertArrayItem(next, submit ? { ...sesi, status: "selesai" } : sesi);
-				cache.sesi = next;
+				cache.sesiPeserta = next;
 			} else if ("serverNow" in result && result.serverNow !== undefined) {
 				syncServerClock(result.serverNow);
 			}
@@ -282,11 +316,21 @@ function notifyMutationFailure(entity: string, error: string): void {
 	void hydrateRepos().catch(() => undefined);
 }
 
+/** Tanpa data dari server, isi halaman hanyalah nilai bawaan dan tidak boleh menimpa yang tersimpan. */
+function rejectUnloaded(entity: string): MutationResult | null {
+	if (loadedAt > 0) return null;
+	const error = "Data belum dimuat dari server. Muat ulang halaman lalu coba lagi.";
+	toast.error(`Gagal menyimpan ${entity}: ${error}`);
+	return { ok: false, error };
+}
+
 function runEntityMutation(
 	entity: EntityName,
 	action: "upsert" | "remove" | "bulkSet",
 	payload: unknown,
 ): Promise<MutationResult> {
+	const unloaded = rejectUnloaded(entity);
+	if (unloaded) return Promise.resolve(unloaded);
 	let mutationPromise: Promise<{ ok: boolean; error?: string }>;
 	
 	switch (entity) {
@@ -318,7 +362,8 @@ function runEntityMutation(
 		});
 }
 
-function createRepo<T extends { id: string }>(
+/** `W` adalah bentuk lengkap yang wajib dikirim saat menyimpan, bila daftarnya hanya ringkasan. */
+function createRepo<T extends { id: string }, W extends T = T>(
 	entity: EntityName,
 	getList: () => T[],
 	setList: (items: T[]) => void,
@@ -341,7 +386,7 @@ function createRepo<T extends { id: string }>(
 		byId(id: string): T | undefined {
 			return getList().find((item) => item.id === id);
 		},
-		upsert(item: T): T {
+		upsert(item: W): W {
 			const next = getList().slice();
 			upsertArrayItem(next, item);
 			setList(next);
@@ -356,7 +401,7 @@ function createRepo<T extends { id: string }>(
 		forget(id: string): void {
 			setList(getList().filter((item) => item.id !== id));
 		},
-		bulkSet(items: T[]): void {
+		bulkSet(items: W[]): void {
 			setList(items.slice());
 			enqueue("bulkSet", items);
 		},
@@ -426,7 +471,8 @@ export const topikRepo = createRepo(
 	},
 );
 
-export const soalRepo = createRepo(
+/** Untuk staf: daftar soal tanpa isinya. Isi lengkap diambil dengan `muatSoalTopik`. */
+export const soalRepo = createRepo<SoalRingkas, Soal>(
 	"soal",
 	() => cache.soal,
 	(items) => {
@@ -435,7 +481,8 @@ export const soalRepo = createRepo(
 );
 
 export function soalBySessionId(sessionId: string, soalId: string): Soal | undefined {
-	return soalRepo.byId(participantQuestionId(sessionId, soalId));
+	const id = participantQuestionId(sessionId, soalId);
+	return cache.soalPeserta.find((item) => item.id === id);
 }
 
 export const ujianRepo = createRepo(
@@ -501,7 +548,7 @@ export const tokenRepo = createRepo(
 	},
 );
 
-// Sesi hanya dapat dibaca atau dihapus lewat repo; nilai diubah per esai dengan gradeEssay.
+// Untuk staf: ringkasan sesi. Hanya dapat dibaca atau dihapus lewat repo; nilai diubah per esai dengan gradeEssay.
 const { all, byId, remove, flush } = createRepo(
 	"sesi",
 	() => cache.sesi,
@@ -511,23 +558,33 @@ const { all, byId, remove, flush } = createRepo(
 );
 export const sesiRepo = { all, byId, remove, flush };
 
+/** Sesi milik peserta yang sedang masuk. */
+export const sesiPesertaRepo = {
+	all: (): SesiSnapshot[] => cache.sesiPeserta.slice(),
+};
+
 /** Hanya dibaca; diubah server lewat beriWaktuKhususServer. */
 export function waktuKhususPeserta(ujianId: string, pesertaId: string): WaktuKhusus | undefined {
 	return cache.waktuKhusus.find((item) => item.ujianId === ujianId && item.pesertaId === pesertaId);
 }
 
-let bankIndex: { source: Soal[]; byId: Map<string, Soal> } | undefined;
 
-function soalBank(soalId: string): Soal | undefined {
-	if (bankIndex?.source !== cache.soal) {
-		bankIndex = { source: cache.soal, byId: new Map(cache.soal.map((item) => [item.id, item])) };
-	}
-	return bankIndex.byId.get(soalId);
+const sesiDetail = new Map<string, SesiDetail>();
+
+/** Soal, jawaban, dan nilai satu sesi, selalu diambil baru dari server. */
+export async function muatSesiDetail(sesiId: string): Promise<SesiDetail> {
+	const { sesi } = await ambilDetail(getSesiDetailServer({ data: { sesiId } }));
+	sesiDetail.set(sesiId, sesi);
+	return sesi;
 }
 
-export const soalUntukSesi = (sesi: SesiUjian) => soalSesi(sesi, soalBank);
+/** Sesi yang sudah dimuat `muatSesiDetail`, termasuk nilai yang baru disimpan. */
+export const sesiDetailById = (sesiId: string) => sesiDetail.get(sesiId);
 
-export const esaiBelumDinilai = (sesi: SesiUjian) => hitungEsaiBelumDinilai(sesi, soalBank);
+// Server mengisi salinan soal sesi lama dari bank, jadi di sini bank tidak diperlukan.
+export const soalUntukSesi = (sesi: Pick<SesiUjian, "soalSnapshot">) => soalSesi(sesi, () => undefined);
+
+export const esaiBelumDinilai = (sesi: Pick<SesiRingkas, "esaiBelumDinilai">) => sesi.esaiBelumDinilai;
 
 type GradeEssayInput = Parameters<typeof gradeEssayServer>[0]["data"];
 
@@ -549,19 +606,19 @@ async function kirimNilai(data: GradeEssayInput): Promise<GradeEssayResult> {
 		if (result.sesi) {
 			const { nilai, ...total } = result.sesi;
 			const nilaiBySoal = new Map(nilai.map((item) => [item.soalId, item]));
-			cache.sesi = cache.sesi.map((item) =>
-				item.id === data.sesiId
-					? {
-							...item,
-							...total,
-							jawaban: item.jawaban.map((j) => ({
-								...j,
-								skor: nilaiBySoal.get(j.soalId)?.skor,
-								catatanGrader: nilaiBySoal.get(j.soalId)?.catatanGrader,
-							})),
-						}
-					: item,
-			);
+			const detail = sesiDetail.get(data.sesiId);
+			if (detail) {
+				const jawaban = detail.jawaban.map((j) => ({
+					...j,
+					skor: nilaiBySoal.get(j.soalId)?.skor,
+					catatanGrader: nilaiBySoal.get(j.soalId)?.catatanGrader,
+				}));
+				const belum = hitungEsaiBelumDinilai({ ...detail, jawaban }, () => undefined);
+				sesiDetail.set(data.sesiId, { ...detail, ...total, jawaban, esaiBelumDinilai: belum });
+				cache.sesi = cache.sesi.map((item) =>
+					item.id === data.sesiId ? { ...item, ...total, esaiBelumDinilai: belum } : item,
+				);
+			}
 		}
 		return result.ok
 			? { ok: true }
@@ -577,6 +634,8 @@ let configPending: Promise<MutationResult> | null = null;
 type AppSettings = Omit<AppConfig, "roleAccess">;
 
 function runConfigMutation(cfg: AppSettings): Promise<MutationResult> {
+	const unloaded = rejectUnloaded("config");
+	if (unloaded) return Promise.resolve(unloaded);
 	return saveSettingsServer({ data: cfg })
 		.then((result) => {
 			if (!result.ok) notifyMutationFailure("config", result.error);

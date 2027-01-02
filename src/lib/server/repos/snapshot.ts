@@ -7,9 +7,13 @@ import { requestedUjianScopeAllowed, resolveOperatorScopes } from "@/lib/cbt/uji
 import { isOperatorRole } from "@/lib/cbt/roles";
 import { findReleasedExamIds } from "./result-release";
 import { hitungEsaiBelumDinilai, hitungJawabanBenar } from "@/lib/cbt/scoring";
+import type { SesiRingkas, TokenUjian } from "@/lib/cbt/types";
+import { muatRingkasanSesi } from "./ringkasan-sesi";
 import { 
 	Snapshot, 
 	SnapshotRows, 
+	StaffRows,
+	StaffSnapshot,
 	UserRow, 
 	publicUser, 
 	mapSoal, 
@@ -20,11 +24,11 @@ import {
 	buildConfig 
 } from "./mappers";
 
-export async function loadSnapshotRows(): Promise<SnapshotRows> {
+export async function loadSnapshotRows(): Promise<StaffRows> {
 		const [
 			users, unitAkademik, tahunAkademik, semester, mataKuliah,
 			modul, topik, penawaran, soal,
-			ujian, token, sesi, waktuKhusus, config
+			ujian, waktuKhusus, config
 		] = await Promise.all([
 			prisma.user.findMany({ include: { createdUjians: false } }),
 			prisma.unitAkademik.findMany({ orderBy: { nama: "asc" } }),
@@ -36,12 +40,10 @@ export async function loadSnapshotRows(): Promise<SnapshotRows> {
 			prisma.topik.findMany({ orderBy: { nama: "asc" } }),
 			prisma.penawaranMataKuliah.findMany({ orderBy: { createdAt: "asc" } }),
 			prisma.soal.findMany({
-				include: { jawaban: true },
+				select: { id: true, topikId: true, createdAt: true },
 				orderBy: { createdAt: "asc" },
 			}),
 			prisma.ujian.findMany({ orderBy: { createdAt: "asc" } }),
-			prisma.tokenUjian.findMany({ orderBy: { kode: "asc" } }),
-			prisma.sesiUjian.findMany({ orderBy: { createdAt: "asc" } }),
 			prisma.waktuKhusus.findMany(),
 			prisma.appConfig.findUnique({ where: { id: "app" } }),
 		]);
@@ -54,12 +56,27 @@ export async function loadSnapshotRows(): Promise<SnapshotRows> {
 		penawaran: penawaran.map(mapPenawaran),
 
 		modul: modul.map(m => ({ ...m, mataKuliahId: m.mataKuliahId ?? undefined })), 
-		topik: topik.map((item) => ({ ...item, mataKuliahId: item.mataKuliahId ?? undefined })), soal, ujian, token, sesi, waktuKhusus, config
+		topik: topik.map((item) => ({ ...item, mataKuliahId: item.mataKuliahId ?? undefined })), soal, ujian, waktuKhusus, config
 	};
 }
 
-export function adminSnapshot(rows: SnapshotRows): Snapshot {
+type IsiUjian = { token: TokenUjian[]; sesi: SesiRingkas[] };
+
+/** Token dan sesi ujian tertentu, atau semuanya bila `ujianIds` tidak diisi. */
+async function loadIsiUjian(ujianIds?: string[]): Promise<IsiUjian> {
+	const [token, sesi] = await Promise.all([
+		prisma.tokenUjian.findMany({ where: ujianIds && { ujianId: { in: ujianIds } }, orderBy: { kode: "asc" } }),
+		muatRingkasanSesi(ujianIds),
+	]);
+	return { token: token.map(mapToken), sesi };
+}
+
+const mapSoalRingkas = (row: StaffRows["soal"][number]) => ({ ...row, createdAt: Number(row.createdAt) });
+
+export function adminSnapshot(rows: StaffRows, isi: IsiUjian): StaffSnapshot {
 	return {
+		cakupan: "staf",
+		...isi,
 		users: rows.users.map(publicUser),
 		unitAkademik: rows.unitAkademik as any,
 
@@ -69,16 +86,14 @@ export function adminSnapshot(rows: SnapshotRows): Snapshot {
 		penawaran: rows.penawaran,
 		modul: rows.modul,
 		topik: rows.topik.map((item) => ({ ...item, mataKuliahId: item.mataKuliahId ?? undefined })),
-		soal: rows.soal.map(mapSoal),
+		soal: rows.soal.map(mapSoalRingkas),
 		ujian: rows.ujian.map(mapUjian),
-		token: rows.token.map(mapToken),
-		sesi: rows.sesi.map(mapSesi),
 		waktuKhusus: rows.waktuKhusus.map(mapWaktuKhusus),
 		config: buildConfig(rows.config),
 	};
 }
 
-export function operatorSnapshot(rows: SnapshotRows, caller: UserRow): Snapshot {
+export async function operatorSnapshot(rows: StaffRows, caller: UserRow): Promise<StaffSnapshot> {
 	const scope = resolveOperatorScopes(caller.allowedTopikIds, caller.mataKuliahIds);
 	const unrestricted = scope.status === "unrestricted";
 	// Invalid scope clears both sets — never apply one scope while the other is malformed.
@@ -126,9 +141,8 @@ export function operatorSnapshot(rows: SnapshotRows, caller: UserRow): Snapshot 
 			penawaranMataKuliahId: item.penawaranId ? penawaranById.get(item.penawaranId)?.mataKuliahId : undefined,
 		});
 	});
-	const ujianIds = new Set(ujianPenuh.map((item) => item.id));
-	const sesi = rows.sesi.filter((item) => ujianIds.has(item.ujianId));
-	const token = rows.token.filter((item) => ujianIds.has(item.ujianId));
+	const ujianIds = ujianPenuh.map((item) => item.id);
+	const { token, sesi } = await loadIsiUjian(ujianIds);
 	const visibleUnitIds = new Set(
 
 		ujianPenuh.flatMap((item) => parseJson<string[]>(item.groupIds, [])),
@@ -147,6 +161,7 @@ export function operatorSnapshot(rows: SnapshotRows, caller: UserRow): Snapshot 
 	});
 
 	return {
+		cakupan: "staf",
 		users: users.map(publicUser),
 		unitAkademik: rows.unitAkademik as any,
 
@@ -158,11 +173,11 @@ export function operatorSnapshot(rows: SnapshotRows, caller: UserRow): Snapshot 
 		penawaran: unrestricted ? rows.penawaran : rows.penawaran.filter((item) => allowedMataKuliahIds.has(item.mataKuliahId)),
 		modul,
 		topik,
-		soal: soal.map(mapSoal),
+		soal: soal.map(mapSoalRingkas),
 		ujian: ujian.map(mapUjian),
-		token: token.map(mapToken),
-		sesi: sesi.map(mapSesi),
-		waktuKhusus: rows.waktuKhusus.filter((item) => ujianIds.has(item.ujianId)).map(mapWaktuKhusus),
+		token,
+		sesi,
+		waktuKhusus: rows.waktuKhusus.filter((item) => ujianIds.includes(item.ujianId)).map(mapWaktuKhusus),
 		config: buildConfig(rows.config),
 	};
 }
@@ -304,13 +319,13 @@ export async function loadPesertaSnapshotRows(caller: UserRow): Promise<Snapshot
 	};
 }
 
-export async function buildSnapshotForUser(caller: UserRow): Promise<Snapshot> {
+export async function buildSnapshotForUser(caller: UserRow): Promise<Snapshot | StaffSnapshot> {
 	if (caller.role === "mahasiswa") {
 		const own = await loadPesertaSnapshotRows(caller);
 		return pesertaSnapshot(own, caller, await releasedExamIds(own.ujian));
 	}
 	const rows = await loadSnapshotRows();
-	if (caller.role === "super_admin") return adminSnapshot(rows);
+	if (caller.role === "super_admin") return adminSnapshot(rows, await loadIsiUjian());
 	if (isOperatorRole(caller.role)) return operatorSnapshot(rows, caller);
-	return pesertaSnapshot(rows, caller, await releasedExamIds(rows.ujian));
+	throw new Error("Forbidden");
 }

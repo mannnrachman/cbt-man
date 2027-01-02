@@ -29,7 +29,8 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
 
     keepBackupsOnlyFor(res.user.id);
     invalidateReposCache();
-    await hydrateRepos();
+    // Login sudah berhasil; halaman tujuan memuat ulang dan menampilkan galatnya bila masih gagal.
+    await hydrateRepos().catch(() => undefined);
     set({ phase: "authenticated", userId: res.user.id, user: res.user });
     return { ok: true, role: res.user.role };
   },

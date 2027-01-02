@@ -92,7 +92,7 @@ test("a failed participant save never replaces the answers on screen", () => {
   assert.ok(start > 0);
   // Rollback and re-hydration on failure used to erase answers typed while offline.
   assert.doesNotMatch(save, /rollback|notifyMutationFailure|hydrateRepos/);
-  assert.match(save, /if \(result\.ok\) \{[\s\S]*cache\.sesi = next/);
+  assert.match(save, /if \(result\.ok\) \{[\s\S]*cache\.sesiPeserta = next/);
 
   const route = readFileSync(
     new URL("../../src/routes/_authenticated/peserta.ujian.$id.kerjakan.tsx", import.meta.url),

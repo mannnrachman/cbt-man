@@ -19,7 +19,7 @@ import {
 	participantExamView,
 	participantExamViewTone,
 } from "@/lib/cbt/state-machines";
-import { refreshRepos, sesiRepo, ujianRepo, waktuKhususPeserta } from "@/lib/cbt/repos";
+import { refreshRepos, sesiPesertaRepo, ujianRepo, waktuKhususPeserta } from "@/lib/cbt/repos";
 import { formatWaktu } from "@/lib/cbt/time";
 import { serverNow } from "@/lib/cbt/server-clock";
 import { useMemo, useState } from "react";
@@ -42,7 +42,7 @@ function PesertaDashboard() {
 			...u,
 			...jadwalPribadi(u, waktuKhususPeserta(u.id, user.id), now),
 		}));
-		const sesi = sesiRepo.all().filter((s) => s.pesertaId === user.id);
+		const sesi = sesiPesertaRepo.all().filter((s) => s.pesertaId === user.id);
 
 		const filtered = raw.filter((u) => u.nama.toLowerCase().includes(searchQuery.toLowerCase()));
 
@@ -76,7 +76,7 @@ function PesertaDashboard() {
 		});
 	}, [user, searchQuery]);
 
-	const sesi = sesiRepo.all().filter((s) => s.pesertaId === user.id);
+	const sesi = sesiPesertaRepo.all().filter((s) => s.pesertaId === user.id);
 
 	return (
 		<div className="mx-auto w-full max-w-6xl space-y-6 px-4 py-8 sm:px-6">

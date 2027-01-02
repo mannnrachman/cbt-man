@@ -1,9 +1,8 @@
 import { createFileRoute, Link, useParams, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
-import { sesiRepo, ujianRepo, usersRepo, soalUntukSesi } from "@/lib/cbt/repos";
+import { sesiRepo, ujianRepo, usersRepo } from "@/lib/cbt/repos";
 import { useAuthStore } from "@/lib/cbt/auth-store";
 import { visibleUjians } from "@/lib/cbt/access";
-import { esaiSesi } from "@/lib/cbt/scoring";
 import { Search, CheckCircle2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 
@@ -35,10 +34,8 @@ function EvaluasiUjianList() {
   const items = (() => {
     return sesis
       .map((s) => {
-        const essays = esaiSesi(s, soalUntukSesi(s));
-        const belum = essays.filter((j) => typeof j.skor !== "number").length;
         const u = users.find((x) => x.id === s.pesertaId);
-        return { sesi: s, total: essays.length, belum, u };
+        return { sesi: s, total: s.jumlahEsai, belum: s.esaiBelumDinilai, u };
       })
       .filter((x) => x.total > 0)
       .filter((x) => 

@@ -2,8 +2,9 @@ import { createFileRoute, Link, Outlet, useRouterState } from "@tanstack/react-r
 import { useRef, useState, useEffect } from "react";
 import { z } from "zod";
 import { hydrateRepos, modulRepo, topikRepo, soalRepo, mataKuliahRepo } from "@/lib/cbt/repos";
+import { muatSoalTopik } from "@/lib/cbt/detail";
 import { uid } from "@/lib/cbt/storage";
-import { ModulSchema, TopikSchema, SoalSchema, type Modul } from "@/lib/cbt/types";
+import { ModulSchema, TopikSchema, SoalSchema, type Modul, type Soal } from "@/lib/cbt/types";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -99,13 +100,18 @@ function ModulPage() {
     if (ok) toast.success("Modul dihapus");
   }
 
-  function exportBank(modul: Modul) {
+  async function exportBank(modul: Modul) {
     let topik = topikRepo.all().filter((t) => t.modulId === modul.id);
     if (allowedSet) {
       topik = topik.filter((t) => allowedSet.has(t.id));
     }
-    const tIds = new Set(topik.map((t) => t.id));
-    const soal = soalRepo.all().filter((s) => tIds.has(s.topikId));
+    const soal: Soal[] = [];
+    try {
+      for (const t of topik) soal.push(...(await muatSoalTopik(t.id)));
+    } catch (error) {
+      toast.error(`Bank soal tidak diunduh: ${error instanceof Error ? error.message : "data gagal dimuat."}`);
+      return;
+    }
     const bank: Bank = { app: "cbtman-bank", version: 1, modul, topik, soal };
     const blob = new Blob([JSON.stringify(bank, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);

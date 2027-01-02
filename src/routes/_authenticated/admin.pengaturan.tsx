@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState, useRef } from "react";
-import { configRepo, hydrateRepos } from "@/lib/cbt/repos";
+import { configRepo } from "@/lib/cbt/repos";
 import { ConfigSchema } from "@/lib/cbt/types";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -17,13 +17,6 @@ import { CheckCircle2 } from "lucide-react";
 
 
 export const Route = createFileRoute("/_authenticated/admin/pengaturan")({
-  loader: async () => {
-    try {
-      await hydrateRepos();
-    } catch {
-      // Fallback ke cache; jangan brick navigasi saat snapshot gagal.
-    }
-  },
   component: PengaturanPage,
 });
 
