@@ -121,7 +121,7 @@ function validateUjianForSave(item: Ujian) {
 export const mutateUjianServer = createServerFn({ method: "POST" })
 	.validator(
 		z.object({
-			action: z.enum(["upsert", "remove", "bulkSet", "publish"]),
+			action: z.enum(["upsert", "remove", "bulkSet", "publish", "unpublish"]),
 			payload: z.any(),
 		}),
 	)
@@ -138,7 +138,7 @@ export const mutateUjianServer = createServerFn({ method: "POST" })
 				if (!(await operatorHasNav(caller, "ujian")))
 					return { ok: false as const, error: "Forbidden" };
 				if (action === "bulkSet") return { ok: false as const, error: "Forbidden" };
-				if (action === "remove" || action === "publish") {
+				if (action === "remove" || action === "publish" || action === "unpublish") {
 					const id = String((payload as { id?: string }).id ?? "");
 					if (!(await operatorCanTouchUjian(caller, id))) return { ok: false as const, error: "Forbidden" };
 				} else {
@@ -170,6 +170,15 @@ export const mutateUjianServer = createServerFn({ method: "POST" })
 					if (error) throw new DataError(error);
 					const updated = await tx.ujian.updateMany({ where: { id: row.id, status: "draft" }, data: { status: "published" } });
 					if (updated.count !== 1) throw new DataError("Paket ujian sudah dipublikasikan.");
+				} else if (action === "unpublish") {
+					const row = await tx.ujian.findUnique({ where: { id: String(payload.id) } });
+					if (!row) throw new DataError("Ujian tidak ditemukan.");
+					if (row.status !== "published") throw new DataError("Paket ujian masih berupa draf.");
+					// Salinan soal bisa tersisa dari sesi yang sudah dihapus; ujian harus mengambil soalnya lagi dari bank.
+					const updated = await tx.ujian.updateMany({
+						where: { id: row.id, status: "published", sesi: { none: {} } }, data: { status: "draft", soalBeku: null },
+					});
+					if (updated.count !== 1) throw new DataError("Sudah ada peserta yang mulai, jadi paket tidak dapat dikembalikan ke draf.");
 				} else if (action === "remove") {
 					// Deleting an exam cascades to its sessions, so the results must be gone first.
 					const deleted = await tx.ujian.deleteMany({ where: { id: payload.id, sesi: { none: {} } } });

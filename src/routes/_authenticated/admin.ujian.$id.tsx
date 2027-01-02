@@ -20,7 +20,7 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Plus, Trash2, Save, Lock, ArrowLeft, FileSignature, KeyRound, Users, BarChart3, CalendarClock, Calendar, Clock, Info, FileText } from "lucide-react";
+import { Plus, Trash2, Undo2, Save, Lock, ArrowLeft, FileSignature, KeyRound, Users, BarChart3, CalendarClock, Calendar, Clock, Info, FileText } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { RichEditor, RichView } from "@/components/cbt/RichEditor";
@@ -112,6 +112,8 @@ function UjianEditor() {
   const [loadingRemote, setLoadingRemote] = useState(initial === undefined);
   const [denied, setDenied] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [drafOpen, setDrafOpen] = useState(false);
+  const [kembalikan, setKembalikan] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [chosenAudienceMode, setChosenAudienceMode] = useState<ExamAudienceMode | null>(null);
   const [extendOpen, setExtendOpen] = useState(false);
@@ -316,6 +318,25 @@ function UjianEditor() {
     toast.success("Paket ujian dipublikasikan");
   }
 
+  async function kembalikanKeDraf() {
+    setKembalikan(true);
+    try {
+      const result = await mutateUjianServer({ data: { action: "unpublish", payload: { id: u!.id } } });
+      if (!result.ok) {
+        toast.error(result.error);
+        return;
+      }
+      setU((lama) => lama && { ...lama, status: "draft" });
+      tandaiDataUsang();
+      toast.success("Paket kembali menjadi draf. Terbitkan lagi setelah selesai diubah.");
+    } catch {
+      toast.error("Paket belum dikembalikan ke draf. Periksa koneksi lalu coba lagi.");
+    } finally {
+      setKembalikan(false);
+      setDrafOpen(false);
+    }
+  }
+
   function openExtendModal() {
     if (!u) return;
     const baseTime = u.endAt ? Math.max(Date.now(), Number(u.endAt)) : Date.now();
@@ -460,6 +481,12 @@ function UjianEditor() {
             {u.status === "draft" && (
               <Button variant="outline" className="h-9 text-label" onClick={publish}>
                 Publikasikan
+              </Button>
+            )}
+            {u.status === "published" && !hasSessions && (
+              <Button variant="outline" className="h-9 text-label" onClick={() => setDrafOpen(true)}>
+                <Undo2 className="mr-1 h-4 w-4" />
+                Kembalikan ke draf
               </Button>
             )}
             {!locked && <Button onClick={save} className="h-9 text-label font-semibold">
@@ -612,6 +639,18 @@ function UjianEditor() {
           </details>
         </CardContent>
       </Card>
+
+      <ConfirmDialog
+        open={drafOpen}
+        onOpenChange={setDrafOpen}
+        title="Kembalikan ke draf"
+        description={`Ujian "${u.nama}" tidak terlihat oleh peserta sampai diterbitkan lagi. Token dan pengaturannya tetap tersimpan.`}
+        confirmLabel="Kembalikan"
+        destructive={false}
+        icon={<Undo2 className="h-5 w-5" />}
+        busy={kembalikan}
+        onConfirm={kembalikanKeDraf}
+      />
 
       <ConfirmDialog
         open={deleteOpen}

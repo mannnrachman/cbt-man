@@ -57,12 +57,12 @@ test("a running session is resumable only until its own deadline, which may lie 
   assert.equal(isSessionResumable({ status: "selesai", endsAt: NOW + 60_000 }, NOW), false);
 });
 
-test("exam lifecycle is draft -> published and published locks the editor", () => {
+test("published locks the editor, and may return to draft", () => {
   assert.deepEqual([...EXAM_STATES], ["draft", "published"]);
   assert.equal(canTransitionExam("draft", "published"), true);
   assert.equal(canTransitionExam("draft", "draft"), true);
   assert.equal(canTransitionExam("published", "published"), true);
-  assert.equal(canTransitionExam("published", "draft"), false, "published is terminal for edits");
+  assert.equal(canTransitionExam("published", "draft"), true, "the server allows it only without sessions");
   assert.equal(isExamEditableInEditor("draft", false), true);
   assert.equal(isExamEditableInEditor("draft", true), false, "sessions exist -> locked");
   assert.equal(isExamEditableInEditor("published", false), false);

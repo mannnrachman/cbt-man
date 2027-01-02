@@ -79,7 +79,8 @@ export function isSessionResumable(
 
 // ---------------- 2. Exam lifecycle ----------------
 // draft → published via the "publish" action (readiness-gated on the server).
-// published is terminal for structural edits: the editor locks and the
+// published → draft via "unpublish", only while no participant has started.
+// published locks structural edits: the editor locks and the
 // server only updates rows still in "draft".
 
 export const EXAM_STATES = ["draft", "published"] as const satisfies readonly StatusUjian[];
@@ -87,7 +88,7 @@ export type ExamState = StatusUjian;
 
 const EXAM_TRANSITIONS: Readonly<Record<ExamState, readonly ExamState[]>> = {
 	draft: ["draft", "published"],
-	published: ["published"],
+	published: ["published", "draft"],
 };
 
 export function canTransitionExam(from: ExamState, to: ExamState): boolean {
