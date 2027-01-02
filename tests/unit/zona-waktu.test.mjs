@@ -134,3 +134,12 @@ test("a failed request keeps the zone the tab is already using", async () => {
     waktu.aturZona(waktu.ZONA_BAWAAN);
   }
 });
+
+test("an exam that ends on another day shows both dates, in the campus zone", () => {
+  const mulai = waktu.fromDateTimeLocal("2027-01-01T09:00");
+  assert.equal(waktu.formatRentang(mulai, waktu.fromDateTimeLocal("2027-01-01T23:59")), `09.00 – 23.59 ${waktu.ZONA}`);
+  assert.equal(
+    waktu.formatRentang(mulai, waktu.fromDateTimeLocal("2027-01-08T09:30")),
+    `1 Jan 2027, 09.00 – 8 Jan 2027, 09.30 ${waktu.ZONA}`,
+  );
+});

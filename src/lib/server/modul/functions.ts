@@ -17,7 +17,7 @@ import { isExamManagerRole } from "@/lib/cbt/roles";
 import { isExamEnded } from "@/lib/cbt/state-machines";
 import { angka, MAKS_KARAKTER_SOAL, MAKS_SOAL_IMPOR, panjangSoal, SOAL_TERLALU_PANJANG } from "@/lib/cbt/batas";
 import { kunciIsi, masalahSoal } from "@/lib/cbt/impor-soal";
-import { plainText } from "@/lib/cbt/sanitize";
+import { adaIsi, plainText } from "@/lib/cbt/sanitize";
 import { getKeyError } from "@/lib/cbt/scoring";
 import { DataError, pesanGalat } from "../db/galat";
 import { requireAuditLog, writeAuditLog } from "../db/audit";
@@ -292,6 +292,9 @@ export const mutateSoalServer = createServerFn({ method: "POST" })
 						throw new DataError(SOAL_TERLALU_PANJANG);
 					}
 					const { data, jawaban } = soalColumns(item);
+					// Soal lama yang telanjur punya pilihan kosong tetap dapat dipindahkan atau dikoreksi.
+					const kosong = (rows: { detail: string }[]) => rows.filter((row) => !adaIsi(row.detail)).length;
+					if (kosong(jawaban) > kosong(existing?.jawaban ?? [])) throw new DataError("Ada pilihan jawaban yang kosong.");
 					await tx.soal.upsert({ where: { id: item.id }, update: data, create: { id: item.id, ...data } });
 					await tx.jawaban.deleteMany({ where: { soalId: item.id } });
 					await tx.jawaban.createMany({ data: jawaban.map((entry) => ({ ...entry, soalId: item.id })) });

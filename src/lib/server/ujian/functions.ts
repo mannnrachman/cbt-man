@@ -23,7 +23,7 @@ import { peringatanHasilTerbuka } from "../repos/result-release";
 import { getExamAvailabilityStatus, isExamAvailable, jadwalPribadi } from "@/lib/cbt/availability";
 import { pastikanFileBolehDipakai } from "../files/functions";
 import { parsePayload, tokenWriteSchema, ujianColumns, ujianWriteSchema } from "../repos/write-schemas";
-import { plainText } from "@/lib/cbt/sanitize";
+import { adaIsi, plainText } from "@/lib/cbt/sanitize";
 import { getKeyError } from "@/lib/cbt/scoring";
 import { uid } from "../db/id.server";
 import { randomBytes } from "node:crypto";
@@ -80,7 +80,8 @@ async function getPublishError(item: Ujian, db: any = prisma): Promise<string | 
 		);
 		if (pool.length < set.jumlah) return `Soal pada topik "${topik.nama}" belum mencukupi.`;
 		for (const soal of pool) {
-			const error = getKeyError(soal);
+			const error = getKeyError(soal) ??
+				(soal.jawaban.some((item: { detail: string }) => !adaIsi(item.detail)) ? "memiliki pilihan jawaban yang kosong" : null);
 			if (!error) continue;
 			const teks = plainText(soal.detail).slice(0, 80);
 			return `Soal nomor ${topik.soal.indexOf(soal) + 1} pada topik "${topik.nama}"${teks ? ` ("${teks}")` : ""} ${error}.`;

@@ -5,7 +5,7 @@ import { RichView } from "@/components/cbt/RichEditor";
 import { Button } from "@/components/ui/button";
 import { useAuthStore } from "@/lib/cbt/auth-store";
 import { getParticipantSessionState, hydrateRepos, invalidateReposCache, refreshRepos, sesiPesertaRepo, soalBySessionId, ujianRepo } from "@/lib/cbt/repos";
-import type { SesiSnapshot } from "@/lib/cbt/types";
+import type { SesiSnapshot, TipeSoal } from "@/lib/cbt/types";
 import { jawabanBenar, statusNilai } from "@/lib/cbt/scoring";
 import { isClosedByDeadline } from "@/lib/cbt/state-machines";
 import { cn } from "@/lib/utils";
@@ -38,6 +38,10 @@ function NilaiBelumDimuat({ onLoaded }: { onLoaded: () => void }) {
 		</div>
 	);
 }
+
+const TIPE_SOAL: Record<TipeSoal, string> = {
+	pg: "Pilihan ganda", multi: "Pilihan ganda, boleh lebih dari satu jawaban", bs: "Benar atau salah", essay: "Esai",
+};
 
 const PERIKSA_DIBUKA_MS = 10_000;
 
@@ -184,7 +188,7 @@ function HasilPeserta() {
 										<p className="text-ui font-medium text-foreground">
 											Soal {i + 1} ·{" "}
 											<span className="font-normal text-muted-foreground">
-												{soal.tipe === "pg" ? "Pilihan ganda" : soal.tipe === "bs" ? "Benar atau salah" : "Esai"}
+												{TIPE_SOAL[soal.tipe]}
 											</span>
 										</p>
 										{isEssay ? (

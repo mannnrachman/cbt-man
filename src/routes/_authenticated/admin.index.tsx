@@ -11,7 +11,7 @@ import {
   useDataPanel,
 } from "@/lib/cbt/repos";
 import { jadwalTerbit } from "@/lib/cbt/availability";
-import { formatJam, formatTanggal, ZONA } from "@/lib/cbt/time";
+import { formatJam, formatTanggal, formatWaktu, tanggalDari, ZONA } from "@/lib/cbt/time";
 import { canAccessAdminPath } from "./admin";
 import { Button } from "@/components/ui/button";
 import { AdminPage, AdminPageHeader } from "@/components/cbt/AdminPage";
@@ -173,7 +173,7 @@ function CommandCenter() {
                   <p className="font-medium text-foreground">{exam.nama}</p>
                   <p className="text-ui text-muted-foreground">
                     <span suppressHydrationWarning>
-                      Berakhir pukul {formatJam(exam.endAt)} {ZONA}
+                      Berakhir {tanggalDari(exam.endAt) === tanggalDari(now) ? `pukul ${formatJam(exam.endAt)} ${ZONA}` : formatWaktu(exam.endAt)}
                     </span>
                   </p>
                 </div>
