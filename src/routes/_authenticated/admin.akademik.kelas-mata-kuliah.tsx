@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
-import { hydrateRepos, mataKuliahRepo, penawaranRepo, semesterRepo, usersRepo } from "@/lib/cbt/repos";
+import { hydrateRepos, invalidateReposCache, mataKuliahRepo, penawaranRepo, semesterRepo, usersRepo } from "@/lib/cbt/repos";
 import { mutatePenawaranMataKuliahServer } from "@/lib/server/akademik/functions";
 import { uid } from "@/lib/cbt/storage";
 import type { PenawaranMataKuliah } from "@/lib/cbt/types";
@@ -43,9 +43,13 @@ function KelasMataKuliahPage() {
     const existing = penawaranRepo.byId(form.id);
     const result = await mutatePenawaranMataKuliahServer({ data: { action: "upsert", payload: form } });
     if (!result.ok) return toast.error(result.error);
+    // Keanggotaan disimpan terhadap daftar yang dilihat admin, jadi lakukan sebelum cache disegarkan.
+    if (existing) {
+      const membership = await penawaranRepo.updateMembership({ ...existing, pengampuIds: form.pengampuIds, pesertaIds: form.pesertaIds });
+      if (!membership.ok) return;
+    }
+    invalidateReposCache();
     await hydrateRepos();
-    const saved = penawaranRepo.byId(form.id);
-    if (existing && saved) penawaranRepo.updateMembership({ ...saved, pengampuIds: form.pengampuIds, pesertaIds: form.pesertaIds });
     setItems(penawaranRepo.all());
     setOpen(false);
     toast.success("Kelas mata kuliah disimpan.");
@@ -55,6 +59,7 @@ function KelasMataKuliahPage() {
     if (!(await confirm({ title: "Hapus kelas mata kuliah", description: "Hapus kelas mata kuliah ini?", confirmLabel: "Hapus" }))) return;
     const result = await mutatePenawaranMataKuliahServer({ data: { action: "remove", payload: { id } } });
     if (!result.ok) return toast.error(result.error);
+    invalidateReposCache();
     await hydrateRepos();
     setItems(penawaranRepo.all());
   }

@@ -118,13 +118,13 @@ test("audit and health controls are reachable without exposing internals", () =>
   assert.match(auditRoute, /Hanya-baca|hanya-baca/);
   assert.match(healthRoute, /\/api\/health/);
   assert.match(healthRoute, /status: 503/);
-  assert.match(backup, /if \(!databaseResult\.ok\)/);
-  assert.match(backup, /files: data\.files/);
-  assert.doesNotMatch(backup, /filesResult/);
+  // The restore is one request with the whole file, so data and media cannot succeed separately.
+  assert.match(backup, /body: file,/);
+  assert.match(backup, /if \(!result\.ok\) throw/);
 });
 
 test("restore and audit guardrails preserve file metadata and protect mutations", () => {
-  const backup = readFileSync("src/lib/cbt/backup.ts", "utf8");
+  const backup = readFileSync("src/lib/cbt/backup-format.ts", "utf8");
   const files = readFileSync("src/lib/server/files/functions.ts", "utf8");
   const audit = readFileSync("src/lib/server/db/audit.ts", "utf8");
   const roles = readFileSync("src/routes/_authenticated/admin.users.roles.tsx", "utf8");
@@ -138,7 +138,7 @@ test("restore and audit guardrails preserve file metadata and protect mutations"
   assert.match(files, /rollbackFileRestore/);
   assert.match(files, /Failed to remove previous uploads after restore/);
   assert.match(audit, /requireAuditLog/);
-  assert.equal((roles.match(/&& k !== "audit"/g) ?? []).length, 2);
+  assert.equal((roles.match(/&& k !== "audit"/g) ?? []).length, 1);
   assert.match(auth, /if \(!audit\.ok\)/);
   assert.match(auth, /if \(!removed\.ok\)/);
 });

@@ -32,19 +32,20 @@ function projectModule(from, name) {
   return base && [base, new URL(`${base}.ts`)].find((url) => url.pathname.endsWith(".ts") && existsSync(url));
 }
 
-export function load(relativePath, dependencies = {}) {
+export function load(relativePath, dependencies = {}, globals = {}) {
   const source = readFileSync(new URL(relativePath, root), "utf8");
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   });
   const exports = {};
   runInNewContext(outputText, {
-    exports, console, process, Buffer, Response, Headers, TextEncoder, crypto, atob, btoa, setTimeout, clearTimeout,
+    exports, console, process, Buffer, Response, Headers, TextEncoder, TextDecoder, ReadableStream, URL, crypto, atob, btoa, setTimeout, clearTimeout,
     require: (name) => {
       if (Object.hasOwn(dependencies, name)) return dependencies[name];
       const file = projectModule(relativePath, name);
-      return file ? load(file.pathname.slice(root.pathname.length), dependencies) : require(name);
+      return file ? load(file.pathname.slice(root.pathname.length), dependencies, globals) : require(name);
     },
+    ...globals,
   });
   return exports;
 }

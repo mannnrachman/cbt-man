@@ -133,7 +133,7 @@ function FakultasSection({ data, onUpdated }: { data: UnitAkademik[]; onUpdated:
       toast.error(res.error || "Gagal menghapus fakultas");
       return;
     }
-    unitAkademikRepo.remove(id);
+    unitAkademikRepo.forget(id);
     onUpdated();
     toast.success("Fakultas dihapus");
   };
@@ -305,7 +305,7 @@ function ProdiSection({
       toast.error(res.error || "Gagal menghapus program studi");
       return;
     }
-    unitAkademikRepo.remove(id);
+    unitAkademikRepo.forget(id);
     onUpdated();
     toast.success("Program Studi dihapus");
   };
@@ -508,7 +508,7 @@ function KelasSection({
       toast.error(res.error || "Gagal menghapus kelas");
       return;
     }
-    unitAkademikRepo.remove(id);
+    unitAkademikRepo.forget(id);
     onUpdated();
     toast.success("Kelas dihapus");
   };

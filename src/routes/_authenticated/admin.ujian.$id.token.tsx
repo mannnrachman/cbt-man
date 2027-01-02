@@ -125,8 +125,7 @@ function TokenPage() {
         toast.error(res.error);
         return;
       }
-      tokenRepo.remove(tokenId);
-      await tokenRepo.flush();
+      tokenRepo.forget(tokenId);
       refresh();
       toast.success("Token dihapus");
     } catch {

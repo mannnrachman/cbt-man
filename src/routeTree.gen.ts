@@ -15,6 +15,7 @@ import { Route as LoginRouteImport } from './routes/login'
 import { Route as LoginAdminRouteImport } from './routes/login-admin'
 import { Route as AuthenticatedAdminRouteImport } from './routes/_authenticated/admin'
 import { Route as AuthenticatedPesertaRouteImport } from './routes/_authenticated/peserta'
+import { Route as ApiBackupRouteImport } from './routes/api.backup'
 import { Route as ApiHealthRouteImport } from './routes/api.health'
 import { Route as AuthenticatedAdminIndexRouteImport } from './routes/_authenticated/admin.index'
 import { Route as AuthenticatedAdminAkademikRouteImport } from './routes/_authenticated/admin.akademik'
@@ -85,6 +86,11 @@ const AuthenticatedPesertaRoute = AuthenticatedPesertaRouteImport.update({
   id: '/peserta',
   path: '/peserta',
   getParentRoute: () => AuthenticatedRoute,
+} as any)
+const ApiBackupRoute = ApiBackupRouteImport.update({
+  id: '/api/backup',
+  path: '/api/backup',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const ApiHealthRoute = ApiHealthRouteImport.update({
   id: '/api/health',
@@ -330,6 +336,7 @@ export interface FileRoutesByFullPath {
   '/login-admin': typeof LoginAdminRoute
   '/admin': typeof AuthenticatedAdminRouteWithChildren
   '/peserta': typeof AuthenticatedPesertaRouteWithChildren
+  '/api/backup': typeof ApiBackupRoute
   '/api/health': typeof ApiHealthRoute
   '/admin/akademik': typeof AuthenticatedAdminAkademikRouteWithChildren
   '/admin/audit': typeof AuthenticatedAdminAuditRoute
@@ -376,6 +383,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
   '/login-admin': typeof LoginAdminRoute
+  '/api/backup': typeof ApiBackupRoute
   '/api/health': typeof ApiHealthRoute
   '/admin/audit': typeof AuthenticatedAdminAuditRoute
   '/admin/files': typeof AuthenticatedAdminFilesRoute
@@ -425,6 +433,7 @@ export interface FileRoutesById {
   '/login-admin': typeof LoginAdminRoute
   '/_authenticated/admin': typeof AuthenticatedAdminRouteWithChildren
   '/_authenticated/peserta': typeof AuthenticatedPesertaRouteWithChildren
+  '/api/backup': typeof ApiBackupRoute
   '/api/health': typeof ApiHealthRoute
   '/_authenticated/admin/akademik': typeof AuthenticatedAdminAkademikRouteWithChildren
   '/_authenticated/admin/audit': typeof AuthenticatedAdminAuditRoute
@@ -475,6 +484,7 @@ export interface FileRouteTypes {
     | '/login-admin'
     | '/admin'
     | '/peserta'
+    | '/api/backup'
     | '/api/health'
     | '/admin/akademik'
     | '/admin/audit'
@@ -521,6 +531,7 @@ export interface FileRouteTypes {
     | '/'
     | '/login'
     | '/login-admin'
+    | '/api/backup'
     | '/api/health'
     | '/admin/audit'
     | '/admin/files'
@@ -569,6 +580,7 @@ export interface FileRouteTypes {
     | '/login-admin'
     | '/_authenticated/admin'
     | '/_authenticated/peserta'
+    | '/api/backup'
     | '/api/health'
     | '/_authenticated/admin/akademik'
     | '/_authenticated/admin/audit'
@@ -617,6 +629,7 @@ export interface RootRouteChildren {
   AuthenticatedRoute: typeof AuthenticatedRouteWithChildren
   LoginRoute: typeof LoginRoute
   LoginAdminRoute: typeof LoginAdminRoute
+  ApiBackupRoute: typeof ApiBackupRoute
   ApiHealthRoute: typeof ApiHealthRoute
   ApiFilesIdRoute: typeof ApiFilesIdRoute
 }
@@ -664,6 +677,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/peserta'
       preLoaderRoute: typeof AuthenticatedPesertaRouteImport
       parentRoute: typeof AuthenticatedRoute
+    }
+    '/api/backup': {
+      id: '/api/backup'
+      path: '/api/backup'
+      fullPath: '/api/backup'
+      preLoaderRoute: typeof ApiBackupRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/api/health': {
       id: '/api/health'
@@ -1140,6 +1160,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthenticatedRoute: AuthenticatedRouteWithChildren,
   LoginRoute: LoginRoute,
   LoginAdminRoute: LoginAdminRoute,
+  ApiBackupRoute: ApiBackupRoute,
   ApiHealthRoute: ApiHealthRoute,
   ApiFilesIdRoute: ApiFilesIdRoute,
 }

@@ -13,6 +13,8 @@ import {
 } from "@/lib/server/db/auth";
 import type { NavKey, Role } from "@/lib/cbt/types";
 import { isOperatorRole } from "@/lib/cbt/roles";
+import { BackupFormatError, FileBackupSchema, type FileBackup } from "@/lib/cbt/backup-format";
+import { safeFileExtension } from "@/lib/cbt/file-extension";
 import { parseRoleAccess, type UserRow } from "@/lib/server/repos/mappers";
 import { releasedExamIds } from "@/lib/server/repos/snapshot";
 
@@ -40,19 +42,6 @@ const fileSchema = z.object({
   jurusanId: z.string().optional(),
   bucketId: z.string().min(1).optional(),
 });
-
-export const fileBackupSchema = z.object({
-  id: z.string(),
-  name: z.string(),
-  mime: z.string(),
-  size: z.number(),
-  createdAt: z.number(),
-  extension: z.string(),
-  dataBase64: z.string(),
-  jurusanId: z.string().optional(),
-  bucketId: z.string().min(1).optional(),
-});
-export type FileBackup = z.infer<typeof fileBackupSchema>;
 
 type FileLockWaiter = { exclusive: boolean; resolve: () => void };
 
@@ -374,7 +363,7 @@ export const uploadStoredFile = createServerFn({ method: "POST" })
       await ensureUploadsDir();
       const [{ extname }, { writeFile }] = await Promise.all([pathApi(), fsApi()]);
       const id = uid("f_");
-      const extension = extname(data.name).slice(0, 16);
+      const extension = extname(data.name);
       if (extension.toLowerCase() === ".json") throw new Error("Ekstensi .json dicadangkan untuk metadata file");
       const buffer = Buffer.from(data.dataBase64, "base64");
       if (buffer.byteLength > MAX_STORED_FILE_BYTES) {
@@ -386,12 +375,12 @@ export const uploadStoredFile = createServerFn({ method: "POST" })
         mime: data.mime,
         size: buffer.byteLength,
         createdAt: Date.now(),
-        extension,
+        extension: safeFileExtension(extension),
         jurusanId,
         bucketId: data.bucketId,
       };
 
-      await writeFile(await filePath(id, extension), buffer);
+      await writeFile(await filePath(id, meta.extension), buffer);
       await writeFile(await metaPath(id), JSON.stringify(meta, null, 2));
       return meta;
     });
@@ -450,21 +439,28 @@ export const getStoredFileUrl = createServerFn({ method: "GET" })
     });
   });
 
-export const exportFilesServer = createServerFn({ method: "GET" }).handler(async () => {
-  const auth = await requireAdmin();
-  if (!auth.ok) throw new Error(auth.error);
-
+/** File yang isinya benar-benar ada di disk, dan jumlah yang tinggal metadatanya saja. */
+export async function listFilesForBackup(): Promise<{ files: StoredFileRecord[]; missing: number }> {
   return withFileReadLock(async () => {
     const metas = await listMetas();
-    const { readFile } = await fsApi();
-    return Promise.all(
-      metas.map(async (meta) => {
-        const body = await readFile(await filePath(meta.id, meta.extension));
-        return { ...meta, dataBase64: body.toString("base64") };
-      }),
-    );
+    const { stat } = await fsApi();
+    const files: StoredFileRecord[] = [];
+    for (const meta of metas) {
+      const info = await stat(await filePath(meta.id, meta.extension)).catch(() => null);
+      if (info?.isFile()) files.push(meta);
+    }
+    return { files, missing: metas.length - files.length };
   });
-});
+}
+
+/** Dibaca satu per satu agar unduhan yang lambat tidak menahan kunci file selama ujian. */
+export async function readFileForBackup(meta: StoredFileRecord): Promise<FileBackup> {
+  return withFileReadLock(async () => {
+    const { readFile } = await fsApi();
+    const body = await readFile(await filePath(meta.id, meta.extension));
+    return { ...meta, size: body.byteLength, dataBase64: body.toString("base64") };
+  });
+}
 
 export type FileRestorePlan = {
   baseDir: string;
@@ -472,25 +468,27 @@ export type FileRestorePlan = {
   previousDir?: string;
 };
 
-export async function stageFileRestore(data: FileBackup[]): Promise<FileRestorePlan> {
+export async function stageFileRestore(
+  data: Iterable<unknown> | AsyncIterable<unknown>,
+): Promise<FileRestorePlan> {
   const [{ mkdir, mkdtemp, rm, writeFile }, { dirname, join }] = await Promise.all([fsApi(), pathApi()]);
   const baseDir = await resolveUploadsDir();
   await mkdir(baseDir, { recursive: true });
   const stageDir = await mkdtemp(join(dirname(baseDir), ".uploads-restore-"));
   const ids = new Set<string>();
   try {
-    for (const item of fileBackupSchema.array().parse(data)) {
-      if (!/^[A-Za-z0-9_-]+$/.test(item.id)) throw new Error("ID file tidak valid");
-      if (ids.has(item.id)) throw new Error("ID file duplikat");
+    for await (const entry of data) {
+      const item = FileBackupSchema.parse(entry);
+      const invalid = (message: string) => new BackupFormatError([{ path: `files.${item.id}`, message }]);
+      if (!/^[A-Za-z0-9_-]+$/.test(item.id)) throw invalid("ID file tidak valid");
+      if (ids.has(item.id)) throw invalid("ID file duplikat");
       ids.add(item.id);
-      if (item.extension !== "" && !/^\.[A-Za-z0-9]{1,16}$/.test(item.extension)) {
-        throw new Error("Ekstensi file tidak valid");
-      }
-      if (item.extension.toLowerCase() === ".json") throw new Error("Ekstensi .json dicadangkan untuk metadata file");
+      const extension = safeFileExtension(item.extension);
       const buffer = Buffer.from(item.dataBase64, "base64");
-      if (buffer.length !== item.size) throw new Error(`Ukuran file ${item.name} tidak sesuai`);
-      const meta: StoredFileRecord = { ...item };
-      await writeFile(join(stageDir, `${item.id}${item.extension}`), buffer);
+      if (buffer.length !== item.size) throw invalid(`Ukuran file ${item.name} tidak sesuai`);
+      const { dataBase64: _dataBase64, ...record } = item;
+      const meta: StoredFileRecord = { ...record, extension };
+      await writeFile(join(stageDir, `${item.id}${extension}`), buffer);
       await writeFile(join(stageDir, `${item.id}.json`), JSON.stringify(meta, null, 2));
     }
     return { baseDir, stageDir };
@@ -531,26 +529,3 @@ export async function finalizeFileRestore(plan: FileRestorePlan): Promise<void> 
     console.error("Failed to remove staged uploads after restore", error);
   }
 }
-
-export const importFilesServer = createServerFn({ method: "POST" })
-  .validator(z.array(fileBackupSchema))
-  .handler(async ({ data }) => {
-    const auth = await requireAdmin();
-    if (!auth.ok) return { ok: false as const, error: auth.error };
-    try {
-      return await withFileOperationLock(async () => {
-        const plan = await stageFileRestore(data);
-        try {
-          await promoteFileRestore(plan);
-        } catch (error) {
-          await rollbackFileRestore(plan);
-          throw error;
-        }
-        await finalizeFileRestore(plan);
-        return { ok: true as const };
-      });
-    } catch (error) {
-      console.error("Failed to restore files", error);
-      return { ok: false as const, error: "Berkas backup gagal dipulihkan" };
-    }
-  });

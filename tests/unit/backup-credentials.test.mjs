@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import { pbkdf2Sync } from "node:crypto";
 import test from "node:test";
-import { z } from "zod";
-import { createServerFn, database, load, runtime } from "../helpers/security-runtime.mjs";
+import { database, load, runtime } from "../helpers/security-runtime.mjs";
 
 test("privileged backup preserves current credentials and rejects unsafe restores", async () => {
   const db = database();
@@ -29,13 +28,25 @@ test("privileged backup preserves current credentials and rejects unsafe restore
     }), "@/lib/cbt/ujian-scope": r.scope, "@/lib/cbt/roles": r.roles, "@/lib/cbt/scoring": load("src/lib/cbt/scoring.ts"), "./mappers": r.mappers,
   });
   const files = [{ id: "file", name: "test", mime: "text/plain", size: 1, createdAt: 1, extension: "txt", dataBase64: "YQ==" }];
-  const server = load("src/lib/server/backup/functions.ts", {
-    "@tanstack/react-start": { createServerFn }, "../db/prisma": { prisma: db.prisma },
-    "../db/auth": r.auth, "../db/audit": r.audit, "../db/json": r.json,
-    "../repos/snapshot": snapshot, "../repos/mappers": r.mappers,
-    "@/lib/cbt/types": r.types,
-    "../files/functions": { fileBackupSchema: z.any(), exportFilesServer: async () => files },
+  const format = load("src/lib/cbt/backup-format.ts", { "./types": r.types });
+  const archive = load("src/lib/server/backup/archive.ts", {
+    "@/lib/cbt/backup-format": format, "../db/prisma": { prisma: db.prisma },
+    "../db/audit": r.audit, "../db/json": r.json, "../repos/mappers": r.mappers,
+    "../files/functions": {
+      listFilesForBackup: async () => ({ files, missing: 0 }), readFileForBackup: async (file) => file,
+      stageFileRestore: async (items) => { for await (const _ of items); return {}; },
+      withFileOperationLock: (run) => run(), rollbackFileRestore: async () => {}, finalizeFileRestore: async () => {},
+    },
   });
+  const { Route } = load("src/routes/api.backup.ts", {
+    "@tanstack/react-router": { createFileRoute: () => (route) => route },
+    "@/lib/cbt/backup-format": format, "@/lib/server/backup/archive": archive, "@/lib/server/db/auth": r.auth,
+    "@/lib/server/db/same-origin": { isSameOriginRequest: () => true },
+  });
+  const { GET, POST } = Route.server.handlers;
+  const post = (body) => POST({ request: new Request("https://cbt.example/api/backup", { method: "POST", body }) });
+  const exportBackup = async () => (await GET()).json();
+  const importBackup = async (data) => (await post(JSON.stringify(data))).json();
   try {
     const rows = await snapshot.loadSnapshotRows();
     const stale = snapshot.adminSnapshot(rows);
@@ -46,32 +57,27 @@ test("privileged backup preserves current credentials and rejects unsafe restore
     assert.equal(stale.users[0].passwordHash, "");
     const newHash = await hashing.hashPassword("current-password");
     await db.prisma.user.update({ where: { id: "admin" }, data: { passwordHash: newHash } });
-    assert.equal(typeof server.exportBackupServer, "function", "dedicated privileged backup endpoint is required");
-    const client = load("src/lib/cbt/backup.ts", {
-      "./repos": { usersRepo: { all: () => stale.users } }, "./types": r.types,
-      "@/lib/server/backup/functions": server, "@/lib/server/files/functions": {}, "sonner": {},
-    });
-    const backup = await client.exportBackup();
+    const backup = await exportBackup();
     assert.equal(backup.users.find(u => u.id === "admin").passwordHash, newHash);
     assert.deepEqual(backup.files, files);
     assert.equal(backup.tokenClaims[0].claimedAt, 2);
     assert.equal(backup.token[0].dipakaiOleh, "student");
     for (const id of ["operator", "evaluator", "student", "missing-session-user"]) {
       caller = id;
-      await assert.rejects(server.exportBackupServer(), /Forbidden/);
-      const deniedRestore = await server.importBackupServer({ data: { ...backup, files: undefined } });
+      assert.equal((await GET()).status, 403);
+      const deniedRestore = await importBackup({ ...backup, files: undefined });
       assert.equal(deniedRestore.ok, false);
       assert.equal((await db.prisma.user.findUnique({ where: { id: "admin" } })).passwordHash, newHash);
     }
     caller = "admin";
     for (const bad of ["", "plain-password", "pbkdf2$0$c2FsdA==$aGFzaA==", "pbkdf2$100000$bad$bad",
       newHash.replace("$100000$", "$100001$"), newHash.replace("$100000$", "$4294967295$")]) {
-      const result = await server.importBackupServer({ data: { ...backup, files: undefined, users: backup.users.map(u => ({ ...u, passwordHash: bad })) } });
+      const result = await importBackup({ ...backup, files: undefined, users: backup.users.map(u => ({ ...u, passwordHash: bad })) });
       assert.equal(result.ok, false);
       assert.match(result.error, /kredensial/i);
       assert.equal((await db.prisma.user.findUnique({ where: { id: "admin" } })).passwordHash, newHash);
     }
-    const result = await server.importBackupServer({ data: { ...backup, files: undefined } });
+    const result = await importBackup({ ...backup, files: undefined });
     assert.equal(result.ok, true);
     assert.equal((await db.prisma.tokenClaim.findUnique({ where: { id: "claim" } })).claimedAt, 2n);
     assert.equal(await hashing.verifyPassword("current-password", (await db.prisma.user.findUnique({ where: { id: "admin" } })).passwordHash), true);
@@ -82,12 +88,14 @@ test("privileged backup preserves current credentials and rejects unsafe restore
     // The UI path parses the file first: users without a unit (the seeded admin) must survive it,
     // and the sessions wiped by the restore must not turn success into a failure.
     await db.prisma.user.update({ where: { id: "admin" }, data: { unitId: null } });
-    const exported = JSON.parse(JSON.stringify({ ...(await client.exportBackup()), files: undefined }));
+    const exported = JSON.stringify({ ...(await exportBackup()), files: undefined });
     const uiClient = load("src/lib/cbt/backup.ts", {
       "./repos": { invalidateReposCache() {}, hydrateRepos: async () => { throw new Error("Unauthorized"); } },
-      "./types": r.types, "@/lib/server/backup/functions": server, "sonner": {},
-    });
-    await uiClient.importBackup(exported);
+      "./backup-format": format, "@/lib/server/backup/functions": {},
+    }, { fetch: (_url, { body }) => post(body) });
+    const preview = await uiClient.inspectBackup(new Blob([exported]));
+    assert.equal(preview.summary.users, 5);
+    await uiClient.importBackup(preview.file);
     assert.equal((await db.prisma.user.findUnique({ where: { id: "admin" } })).unitId, null);
   } finally { await db.close(); }
 });
